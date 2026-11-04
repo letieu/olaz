@@ -1024,6 +1024,7 @@ pub async fn poll_control_events(
         data_node = inner;
     }
     state.update_from_response(data_node);
+    crate::chat::dispatch_file_done_controls(data_node);
     let mute_events = crate::chat::extract_mute_controls(data_node, ts);
     let (typing_events, seen_events) = crate::chat::extract_typing_and_seen_controls(data_node);
     if is_initial_cursor {
