@@ -16,7 +16,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-22.04, macos-14, windows-latest]
+        os: [ubuntu-22.04, macos-15, windows-latest]
     runs-on: ${{ matrix.os }}
     env:
       CMAKE_POLICY_VERSION_MINIMUM: '3.5'
@@ -26,5 +26,8 @@ jobs:
       - name: Install assembler (Linux)
         if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y nasm
+      - name: Install assembler (macOS)
+        if: runner.os == 'macOS'
+        run: command -v nasm >/dev/null 2>&1 || brew install nasm
       - name: Test codec
         run: cargo test --locked --manifest-path crates/native-video-codec/Cargo.toml
