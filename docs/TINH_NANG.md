@@ -29,7 +29,7 @@ Cột **Issue** trỏ tới nơi đang theo dõi. Nếu issue đã đóng, tính
 | Đăng xuất | ✅ | Chỉ xoá phiên xác thực, giữ nguyên lịch sử cục bộ `zalo_history.db` | [#21](https://github.com/ctdoteam1110/ctdozlite/issues/21) |
 | Nhiều tài khoản / thư mục dữ liệu riêng | ✅ | Hỗ trợ chuyển đổi đa tài khoản trong GUI, `--data-dir <PATH>`, `--profile <NAME>` hoặc `CTDOZLITE_DATA_DIR` | [#30](https://github.com/ctdoteam1110/ctdozlite/issues/30) |
 | Khóa ứng dụng PIN 4 số (App Lock) | ✅ | Khóa nhanh `Ctrl+L`, modal thiết lập nhanh, tự khóa idle/sleep, ẩn thông báo & cách ly cuộc gọi khi khóa | [#110](https://github.com/ctdoteam1110/ctdozlite/issues/110), [#211](https://github.com/ctdoteam1110/ctdozlite/issues/211) |
-| Chặn mở trùng cửa sổ (Single-Instance) | 🟡 | Đã hỗ trợ theo thư mục dữ liệu trên Linux/macOS (`PR #182`); Windows đang lên kế hoạch | [#182](https://github.com/ctdoteam1110/ctdozlite/pull/182) |
+| Chặn mở trùng cửa sổ (Single-Instance) | ✅ | Đã hỗ trợ theo thư mục dữ liệu trên Linux/macOS (`PR #182`); Windows (khóa file + sự kiện hiển thị cửa sổ) mới bổ sung, ít được kiểm thử thực tế | [#182](https://github.com/ctdoteam1110/ctdozlite/pull/182) |
 
 ---
 
