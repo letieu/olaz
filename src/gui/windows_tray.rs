@@ -78,7 +78,10 @@ impl ParkedWindow {
         unsafe {
             ShowWindow(self.hwnd, SW_HIDE);
             SetWindowLongPtrW(self.hwnd, GWL_EXSTYLE, tray_style);
-            if GetWindowLongPtrW(self.hwnd, GWL_EXSTYLE) != tray_style {
+            let applied = GetWindowLongPtrW(self.hwnd, GWL_EXSTYLE);
+            if (applied & WS_EX_TOOLWINDOW as isize) == 0
+                || (applied & WS_EX_APPWINDOW as isize) != 0
+            {
                 self.restore();
                 return Err(io::Error::other(
                     "Windows did not apply the tray window style",
@@ -138,7 +141,12 @@ impl Tray {
         // SAFETY: The GUI thread owns the class and keeps callbacks alive until DestroyWindow.
         unsafe {
             let instance = GetModuleHandleW(std::ptr::null());
-            let icon = LoadIconW(instance, 1_usize as windows_sys::core::PCWSTR);
+            let loaded_icon = LoadIconW(instance, 1_usize as windows_sys::core::PCWSTR);
+            let icon = if loaded_icon.is_null() {
+                LoadIconW(null_mut(), IDI_APPLICATION)
+            } else {
+                loaded_icon
+            };
             let taskbar_created = RegisterWindowMessageW(w!("TaskbarCreated"));
             if icon.is_null() || taskbar_created == 0 {
                 return Err(io::Error::last_os_error());
@@ -189,7 +197,10 @@ impl Tray {
                 tray.parked_window.park()?;
                 Ok(tray)
             } else {
-                Err(io::Error::other("Windows did not register the tray icon"))
+                Err(io::Error::other(format!(
+                    "Windows did not register the tray icon: {}",
+                    io::Error::last_os_error()
+                )))
             }
         }
     }
@@ -213,15 +224,26 @@ impl Tray {
 
     /// Reinstall the icon after Explorer has discarded its notification area.
     pub(super) fn register(&self) -> bool {
-        let mut data = icon_data(self.hwnd);
-        data.uFlags = NIF_MESSAGE | NIF_ICON | NIF_TIP | NIF_SHOWTIP;
-        data.hIcon = self.icon;
-        data.uCallbackMessage = TRAY_MESSAGE;
-        data.szTip = wide_text("ctdozlite");
-        data.Anonymous.uVersion = NOTIFYICON_VERSION_4;
-        // SAFETY: The callback window is live, and data is initialized for both calls.
+        let mut add_data = icon_data(self.hwnd);
+        add_data.uFlags = NIF_MESSAGE | NIF_ICON | NIF_TIP;
+        add_data.hIcon = self.icon;
+        add_data.uCallbackMessage = TRAY_MESSAGE;
+        add_data.szTip = wide_text("ctdozlite");
+        // SAFETY: The callback window is live, and structs are initialized for Shell_NotifyIconW.
         unsafe {
-            Shell_NotifyIconW(NIM_ADD, &data) != 0 && Shell_NotifyIconW(NIM_SETVERSION, &data) != 0
+            if Shell_NotifyIconW(NIM_ADD, &add_data) == 0 {
+                return false;
+            }
+            let mut ver_data = icon_data(self.hwnd);
+            ver_data.Anonymous.uVersion = NOTIFYICON_VERSION_4;
+            if Shell_NotifyIconW(NIM_SETVERSION, &ver_data) == 0 {
+                return false;
+            }
+            let mut tip_data = icon_data(self.hwnd);
+            tip_data.uFlags = NIF_TIP | NIF_SHOWTIP;
+            tip_data.szTip = wide_text("ctdozlite");
+            let _ = Shell_NotifyIconW(NIM_MODIFY, &tip_data);
+            true
         }
     }
 
@@ -323,17 +345,15 @@ fn queue_action(callbacks: &Callbacks, action: Action) {
     if queued != Some(Action::Quit) && (action != Action::ExplorerRestarted || queued.is_none()) {
         callbacks.action.set(Some(action));
         // SAFETY: The GUI thread owns the main window, and the redraw only queues a paint.
-        if unsafe {
-            RedrawWindow(
+        unsafe {
+            let _ = RedrawWindow(
                 callbacks.main_window,
                 std::ptr::null(),
                 null_mut(),
                 RDW_INTERNALPAINT,
-            )
-        } == 0
-        {
-            callbacks.ctx.request_repaint();
+            );
         }
+        callbacks.ctx.request_repaint();
     }
 }
 
