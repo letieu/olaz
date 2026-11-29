@@ -1,5 +1,4 @@
 /// Native source-linked H.264 encoding and bounded decoding for call workers.
-
 use anyhow::{bail, ensure, Context, Result};
 use openh264::decoder::{Decoder, DecoderConfig};
 use openh264::encoder::{
