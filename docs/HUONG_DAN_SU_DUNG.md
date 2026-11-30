@@ -15,7 +15,7 @@ Tài liệu tóm tắt các tùy chọn dòng lệnh, thao tác trên giao diệ
 | `--tui` | Chạy chế độ giao diện dòng lệnh trong terminal. | `ctdozlite --tui` |
 | `--qr` | Yêu cầu tạo mã QR đăng nhập ngay khi khởi động TUI. | `ctdozlite --tui --qr` |
 | `--dev` | Bật thanh công cụ Dev Inspector để xem log mạng và payload giải mã. | `ctdozlite --gui --dev` |
-| `--api-port <PORT>` | Mở Local HTTP REST API trên `127.0.0.1:<PORT>` (hoặc biến môi trường `CTDOZLITE_API_PORT`). | `ctdozlite --gui --api-port 8765` |
+| `--api-port <PORT>` | Mở REST/MCP HTTP trên `127.0.0.1:<PORT>`. Cần đặt `CTDOZLITE_API_TOKEN` và gửi `Authorization: Bearer <token>` trong mỗi yêu cầu. | `ctdozlite --gui --api-port 8765` |
 | `--mcp` | Chạy máy chủ Model Context Protocol (JSON-RPC 2.0 trên stdio). | `ctdozlite --mcp` |
 | `--logout` | Xóa phiên đăng nhập hiện tại (`session.json`) rồi thoát. | `ctdozlite --logout` |
 | `--phone <SỐ>` | Điền sẵn số điện thoại khi thử đăng nhập bằng mật khẩu. | `ctdozlite --tui --phone 0912345678` |

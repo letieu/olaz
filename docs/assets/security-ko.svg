@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 126" width="100%" role="img" aria-label="보안 경고 — 세션 인증키 및 로컬 개인정보 보호">
+  <defs>
+    <linearGradient id="bg" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#991B1B"/>
+      <stop offset="100%" stop-color="#7F1D1D"/>
+    </linearGradient>
+  </defs>
+  <rect x="1" y="1" width="998" height="124" rx="10" fill="url(#bg)" stroke="#EF4444" stroke-width="2"/>
+  <rect x="1" y="1" width="10" height="124" rx="4" fill="#FCA5A5"/>
+  <circle cx="42" cy="34" r="14" fill="#FEE2E2"/>
+  <path d="M42 24 L42 36 M42 41 L42 43" stroke="#991B1B" stroke-width="3" stroke-linecap="round"/>
+  <text x="68" y="39" fill="#FFFFFF" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,'Noto Sans','Malgun Gothic','Hiragino Sans','Microsoft YaHei',sans-serif" font-size="16" font-weight="800" letter-spacing="0.2">보안 경고 — 세션 인증키 및 로컬 개인정보 보호</text>
+  <line x1="26" y1="54" x2="974" y2="54" stroke="#F87171" stroke-opacity="0.45" stroke-width="1"/>
+  <text x="28" y="75" fill="#FEF2F2" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,'Noto Sans','Malgun Gothic','Hiragino Sans','Microsoft YaHei',sans-serif" font-size="12.5" font-weight="500">• session.json, *.db, app_settings.json을 절대 외부에 공유하거나 Git에 커밋하지 마십시오 (세션 키 유출 시 계정 탈취 위험).</text>
+  <text x="28" y="95" fill="#FEE2E2" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,'Noto Sans','Malgun Gothic','Hiragino Sans','Microsoft YaHei',sans-serif" font-size="12.5" font-weight="600">• 모든 대화·미디어는 로컬에만 저장되며, AI 어시스턴트나 텔레그램 브리지를 직접 켠 경우에만 설정한 서비스로 전송됩니다.</text>
+  <text x="28" y="115" fill="#FECACA" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,'Noto Sans','Malgun Gothic','Hiragino Sans','Microsoft YaHei',sans-serif" font-size="12.2" font-weight="500">• 공용 PC에서는 4자리 PIN 잠금(Ctrl+L)과 디스크 암호화를 켜고, 세션 유출 시 즉시 모바일 Zalo에서 원격 로그아웃하십시오.</text>
+</svg>

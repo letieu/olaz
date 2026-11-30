@@ -83,7 +83,7 @@ Nếu Windows SmartScreen hoặc Microsoft Defender cảnh báo ứng dụng mã
 `ctdozlite` tích hợp sẵn bộ kiểm tra và cập nhật tự động qua REST API chính thức của GitHub (`https://api.github.com/repos/ctdoteam1110/ctdozlite/releases/latest`, kèm fallback sang `latest.json`):
 - **Khi khởi động & định kỳ mỗi 30 phút:** Ứng dụng tự động truy vấn GitHub Releases API ở luồng nền.
 - **Thông báo tức thì:** Khi phát hiện phiên bản mới (`vLatest > vCurrent`), ứng dụng tự động bắn thông báo hệ thống (OS Notification trên macOS / Windows / Linux), hiển thị huy hiệu **🚀 Cập nhật mới** trên thanh tiêu đề, thanh thông báo ở đầu khung chat và mở hộp thoại **Có bản cập nhật mới** kèm tóm tắt Changelog & nút **⬇ Cập nhật ngay**.
-- **Xác thực SHA-256 & Hoàn tác nguyên tử:** Gói tải về được kiểm tra kích thước, chữ ký thực thi (`MZ` / `ELF`) và mã băm `SHA-256` trước khi thay thế thực thi hoặc mở bộ cài đặt.
+- **Xác minh SHA-256 và hoàn tác:** Từ v0.1.5, trình cập nhật từ chối gói có SHA-256 thiếu, sai định dạng hoặc không khớp. Nếu gặp lỗi, tải gói từ GitHub Releases và đối chiếu với `SHA256SUMS.txt` trước khi cài thủ công.
 - **Kiểm tra từ dòng lệnh (CLI):**
   ```bash
   ctdozlite --check-update

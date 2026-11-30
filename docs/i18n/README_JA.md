@@ -2,113 +2,100 @@
 
 **[Tiếng Việt](../../README.md)** · **[English](README_EN.md)** · **[한국어](README_KO.md)** · **[日本語](README_JA.md)** · **[简体中文](README_ZH.md)**
 
-ElectronやChromiumを使用せず、Rust（`eframe`/`egui` + `ratatui`）を用いてZalo Web/PC APIおよびWebSocketと直接通信する、超軽量な純Rust製Zaloデスクトップクライアントです。
+ElectronやChromiumを一切使わず、純**Rust**（`eframe`/`egui` + `ratatui`）でZalo Web/PC APIおよびWebSocketと直接通信する超軽量デスクトップクライアントです。
 
-- **プロジェクト公式サイト（ダウンロード）:** [https://ctdozlite.ctdo.net/](https://ctdozlite.ctdo.net/)
-- **公式リリースパッケージ:** [https://github.com/ctdoteam1110/ctdozlite/releases](https://github.com/ctdoteam1110/ctdozlite/releases)
-- **ドキュメント・トラブルシューティング:** [機能と制限事項](../TINH_NANG.md) · [既知の問題](../DA_BIET.md) · [トラブルシューティング](../KHAC_PHUC_SU_CO.md)
+- **クイックリンク:** [公式サイト](https://ctdozlite.ctdo.net/) · [GitHub Releases](https://github.com/ctdoteam1110/ctdozlite/releases) · [導入ガイド](../CAI_DAT.md)
+- **Issue作成前の確認:** [機能と制限](../TINH_NANG.md) · [既知の問題](../DA_BIET.md) · [トラブルシューティング](../KHAC_PHUC_SU_CO.md)
 
----
+![重要なお知らせ — 免責事項および知的財産権](../assets/warning-ja.svg)
 
-## ⚡ 主な特徴
+> [!CAUTION]
+> **免責事項:** 本プロジェクトは学習およびプロトコル互換性研究のみを目的とした**完全非営利のオープンソース**であり、**VNG Corporation および Zalo とは一切関係ありません**。72時間以内の削除対応方針は[法的事項と謝辞](#-法的事項と謝辞)をご覧ください。
 
-- **純Rustによる圧倒的な性能:** 約0.18秒の超高速コールドスタート (<200ms)、待機時RAM約149.5 MB（公式Electron版の1.8〜1.9 GBに比べ92%以上削減）、単一ネイティブプロセス、アイドル時CPU使用率ほぼ0%。
-- **クロスプラットフォーム対応:** Windows 10/11（MSVCおよびGNU）、macOS（Apple Silicon arm64およびIntel x86_64ユニバーサル）、Linux（Debian、Ubuntu、Fedora Wayland/X11）ネイティブ対応。
-- **デュアルモード搭載:** フル機能GUI（Atom One Darkテーマ）およびターミナルベースTUI（`ratatui`）。
-- **VoIP音声・ビデオ通話:** Annex-B H.264デコード、RTP/RTCPプロトコル、Opusオーディオリサンプリングをサポートする純Rust製VoIPエンジン。
-- **セキュリティとプライバシー:** ローカルSQLite（`zalo_history.db`）への保存、`--data-dir`によるデータパスの自由設定、テレメトリ（外部追跡）ゼロ。
+![Windows上のctdozliteネイティブUI](../assets/demo-windows.png)
 
 ---
 
-## 📥 ダウンロードとインストール
+## ⚡ パフォーマンス比較 (`v0.1.4`)
 
-[GitHub Releases](https://github.com/ctdoteam1110/ctdozlite/releases)からビルド済みバイナリを入手できます:
-
-| OS | パッケージ形式 | インストール手順 |
+| 指標 (Windows 11, `--release`) | 公式 Electron 版 | `ctdozlite` (Rust Native) |
 | :--- | :--- | :--- |
-| **Windows** | `.exe` インストーラー / ポータブル `.zip` | インストーラーを実行するか、展開して `ctdozlite.exe` を起動 |
-| **macOS** | Universal `.dmg`（Apple SiliconおよびIntel） | `.dmg` を開き、`ctdozlite.app` を `/Applications` へドラッグ |
-| **Linux** | `.deb` / `.rpm` / `.AppImage` / `.tar.gz` | パッケージマネージャーで導入するか、`chmod +x` を付与して直接実行 |
-
-### CLIコマンドラインオプション
-
-| オプション | 説明 | 実行例 |
-| :--- | :--- | :--- |
-| `--data-dir <PATH>` | セッション、データベース、キャッシュ、ログの保存先を指定 | `ctdozlite --data-dir ./my-data --gui` |
-| `--print-data-dir` | 解決されたデータディレクトリのパスを表示して終了 | `ctdozlite --print-data-dir` |
-| `--gui` | グラフィカルUI（GUI）モードで起動（デフォルト） | `ctdozlite --gui` |
-| `--tui` | ターミナルUI（TUI）モードで起動 | `ctdozlite --tui` |
-| `--qr` | TUI起動時に直ちにログインQRコードを生成 | `ctdozlite --tui --qr` |
-| `--logout` | 保存されたセッションを破棄して終了 | `ctdozlite --logout` |
-| `--version` / `-V` | ストレージの準備を行わずにバージョンを表示して終了 | `ctdozlite --version` |
+| **待機時 RAM (Working Set)** | 1,800 – 1,975 MB | **約 156 MB** *(Private: 約 62–80 MB、91%以上削減)* |
+| **常駐プロセス数** | 7 プロセス | **単一ネイティブプロセス (1個)** |
+| **ウィンドウ起動時間** | 2.5 – 4.0 秒 | **約 0.04 – 0.15 秒** |
+| **ランタイム依存** | Chromium + Node.js | **純ネイティブバイナリ**（ビデオ通話のみ `ffmpeg` 任意） |
 
 ---
 
-## 🛠️ ソースコードからのビルド
+## ✨ 主な特徴
 
-### 必要な環境
-- **Rustツールチェーン:** Stable Rust（1.80以上推奨、`rustup` で導入）。
-- **システムライブラリ:**
-  - **Linux:** `libasound2-dev`, `libfontconfig1-dev`, `libx11-dev`, `libxcursor-dev`, `libxi-dev`, `libgl1-mesa-dev`, `ffmpeg`.
-  - **Windows / macOS:** 標準Cコンパイラ環境および `ffmpeg`（通話機能用）。
+- **リアルタイムチャット＆メディア:** 1対1・グループ・My Cloud、引用返信、転送、リアクション、グループ投票（Polls）、UTF-16 `@メンション`、`Ctrl+V` 画像貼り付け、スタンプ候補表示、PDF/Office/CSV 内蔵プレビュー。
+- **デュアル履歴同期 (Sync V2 / V1):** Wasmtime による iOS Sync V2（`libzproto_wasm`）と Android Sync V1（RSA-2048 + AES-256 + LZMA2）の自動フォールバック。
+- **3層ストレージ管理＆マルチアカウント:** アカウント別 SQLite WAL（`accounts/<uin>_history.db`）、**メディア / キャッシュ / システム**容量の可視化・一括削除・保存先フォルダ移動。
+- **4桁PINロック＆システムトレイ:** クイックロック（`Ctrl+L`）、アイドル/スリープ時の自動ロック、通知内容の秘匿、Windows/Linux トレイ常駐。
+- **純Rust製 VoIP ＆ デュアルUI:** ZRTP・Opus音声・H.264映像通話、GUI（`egui`）/ TUI（`ratatui`）、ローカル REST/MCP サーバー、Rhai スクリプト、Telegram 双方向ブリッジ。
+
+---
+
+## 📥 インストールと使い方
+
+**[GitHub Releases](https://github.com/ctdoteam1110/ctdozlite/releases)** から各OS向けのビルド済みパッケージを入手できます:
+
+| OS | パッケージ | 導入手順 |
+| :--- | :--- | :--- |
+| **Windows** | `.exe` インストーラー / ポータブル `.exe` | インストーラー実行、または `ctdozlite.exe` を直接起動 |
+| **macOS** | `.dmg` (`arm64`, `x86_64`, Universal) | `.dmg` を開き `ctdozlite.app` を `/Applications` へコピー |
+| **Linux** | `.deb`, `.rpm`, `.AppImage`, `.tar.gz` | パッケージ導入、または `chmod +x` 後に `.AppImage` を実行 |
+
+| 主な CLI オプション | 説明 |
+| :--- | :--- |
+| `ctdozlite --gui` | デスクトップ GUI で起動 *(デフォルト)* |
+| `ctdozlite --tui --qr` | ターミナル UI で起動しログイン QR を表示 |
+| `ctdozlite --data-dir <PATH> --gui` | セッション・DB・メディア・キャッシュの保存先を指定 |
+| `ctdozlite --logout` | 保存済みセッションを削除して終了 |
+
+<details>
+<summary><b>🛠️ ソースコードからビルド (Rust 1.75+ & CMake 3.15+)</b></summary>
 
 ```bash
-# リポジトリのクローン
 git clone https://github.com/ctdoteam1110/ctdozlite.git
 cd ctdozlite
-
-# リリースビルド
-cargo build --release
-
-# GUI起動
-./target/release/ctdozlite --gui
+CMAKE_POLICY_VERSION_MINIMUM=3.5 cargo build --release --locked --bin ctdozlite
 ```
+</details>
 
 ---
 
-## 🏆 主な貢献者（Key Contributors）
+## 🔒 セキュリティとプライバシー
 
-リポジトリに代表的なコードコミットを行ったコアコントリビューター:
+![セキュリティ警告 — セッション鍵とローカルデータ保護](../assets/security-ja.svg)
 
-| 貢献者 | GitHub | 主な担当領域 | コントリビューション規模 |
-| :--- | :--- | :--- | :---: |
-| **TIPC1110** | [@TIPC1110](https://github.com/TIPC1110) | コアアーキテクチャ、VoIP通話エンジン、eguiフレームワーク、連絡先＆ソーシャルフィード、マルチOS対応、v0.1.0リリース | **> 75,600+ 行** |
-| **Đỗ Trung Thành (thanhdo1110)** | [@thanhdo1110](https://github.com/thanhdo1110) | モジュラーGUIリファクタリング、Atom One Dark、MCP/REST API、予約送信、GitHub API自動更新、25件以上のIssue修正とv0.1.0リリース | **> 35,600+ 行** 🏆 |
-| **Thuong Tin** | [@thuongtin](https://github.com/thuongtin) | 10件のPR: OSタイムゾーン、データディレクトリ、macOSヘルパー、セッションアトミック保存、メディアキャッシュ、アップデータ、メッセージモデル、メッセージ識別子重複排除 (#61)、引用元ジャンプ (#60)、macOS通知権限 (#59) | **> 11,500+ 行** 🏆 |
-| **ngxccc** | [@ngxccc](https://github.com/ngxccc) | 5件のPR: エンジニアリング基準策定、セッション安全性向上、ネットワークドメイン解決 | **> 3,400+ 行** |
-| **GrootTheDeveloper** | [@GrootTheDeveloper](https://github.com/GrootTheDeveloper) | 8件のPR: SQLite高速起動最適化、履歴同期再開(#45)、ワーカーポーリング(#46)、チャット描画仮想化、CJKフォント遅延読み込み | **~950+ 行** |
-
-> *注: バグ報告、機能提案、プルリクエストを含むすべての貢献者の名簿は[貢献者一覧ウォール](https://ctdozlite.ctdo.net/contributors.html)で公開されています。*
+> [!CAUTION]
+> - **セッション鍵の厳重管理 ([`SESSION_SECURITY.md`](../../SESSION_SECURITY.md)):** `session.json` には再認証なしでアカウントへアクセスできる `zpw_sek` / `zpw_enk` が含まれます。`session.json`、`*.db`、`app_settings.json`、`*.log` を**絶対に共有・Issue添付・Gitコミットしないでください**。漏洩時はスマホ版 Zalo から直ちにセッションを解除してください。
+> - **ローカルファースト設計:** デフォルトの通信先は公式 Zalo サーバーのみです。**AIアシスタント**や **Telegram ブリッジ**をご自身で有効化した場合に限り、指定先へデータが送信されます。
 
 ---
 
+## 🏆 主な貢献者 (Key Contributors)
+
+| 貢献者 | GitHub | 主な貢献内容 |
+| :--- | :--- | :--- |
+| **TIPC1110** | [@TIPC1110](https://github.com/TIPC1110) | コア設計、VoIPエンジン、`egui` 基盤、連絡先/フィード、PINロック、3層ストレージ管理、リリース |
+| **Đỗ Trung Thành** | [@thanhdo1110](https://github.com/thanhdo1110) | モジュラーGUI、Atom One Dark、MCP/REST API、予約送信、自動更新、25件以上のIssue修正 |
+| **Thuong Tin** | [@thuongtin](https://github.com/thuongtin) | 10件のPR: `--data-dir`、macOSヘルパー、アトミック保存、メディアキャッシュ、メッセージID重複排除 |
+| **コミュニティ主要貢献者** | [@cuongdm75](https://github.com/cuongdm75) · [@Fin12n](https://github.com/Fin12n) · [@hoanglong149](https://github.com/hoanglong149) · [@ngxccc](https://github.com/ngxccc) · [@TraiNguyenVan](https://github.com/TraiNguyenVan) · [@ducseul](https://github.com/ducseul) · [@gr219](https://github.com/gr219) · [@GrootTheDeveloper](https://github.com/GrootTheDeveloper) · [@minhngoc2512](https://github.com/minhngoc2512) · [@Leoaxo098](https://github.com/Leoaxo098) · [@ziq3](https://github.com/ziq3) | Wasmtime Sync V2、TUI LLMエージェント、Telegram連携、ファイルカード/転送、Linux IME、マルチアカウント、トレイ、Twemoji＆投票 |
+
+👉 全 **117名以上の貢献者一覧**: **[Contributors Wall](https://ctdozlite.ctdo.net/contributors.html)**。
 
 ---
 
-## 🙏 謝辞
+## 🙏 法的事項と謝辞
 
-`ctdozlite` は、ベトナムで数千万人に利用されている優れたメッセージングプラットフォームを構築した **VNG Corporation** および **Zalo** 開発チームに深く感謝いたします。
+数千万人のユーザーを支えるプラットフォームを構築された **VNG Corporation** および **Zalo** 開発チームに深く敬意と感謝を表します。
 
-### 本プロジェクトの目的
-
-- 本プロジェクトは **ただ一つの目的** のために存在します。それは学習とシステムエンジニアリング研究であり、現代のメッセージングアプリがネットワークプロトコル、暗号化、ネイティブデスクトップアーキテクチャの各層でどのように動作するかを理解することです。
-- すべてのソースコードは **Rust でゼロから記述** されています。パケットのフレーミング、リクエスト署名、パラメータのエンコード方式を理解するため、メンテナは **公開配布されている** Zalo インストーラおよび同梱のネイティブライブラリに対して **静的解析**（閲覧および逆コンパイル）を行いました。その結果は **独立した再実装のための参考資料としてのみ** 使用され、Zalo の機械語コード、JS/WASM ソース、`.so`、`.dex`、APK ファイルは本リポジトリに複製・埋め込み・再配布されていません。解析用に展開したディレクトリ（`xapk_extracted/`、`test_lab/`）はリポジトリの **外** にあり、コミットされません。
-- **第三者著作物に関する表示:** `src/assets/ami_fat_cat/` に同梱されているスタンプセットは **第三者（原作者）の著作物** です。VNG/Zalo の資産ではなく、当方はこれに関するいかなる権利も主張しません。UI テスト目的でのみ同梱しており、権利者からの要請があれば直ちに削除します。
-- 当方は `Zalo` の商標、ロゴ、その他 VNG の知的財産を **所有しておらず、所有権を主張しません**。`Zalo` という名称は、本ソフトウェアが **どのサービスのプロトコルと互換性があるか** を示すための記述的用途にのみ使用されています。
-- 本プロジェクトは **完全に非営利** です。100% オープンソース、料金なし、広告なし、データ販売なし。
-
-### データプライバシー
-
-- すべてのメッセージとユーザーデータは **お使いのマシンにローカル保存** されます（`zalo_history.db`、`session.json`、`threads_cache.json`）。
-- 本アプリケーションは、管理者のサーバーや第三者に **いかなるデータも送信しません**。唯一のネットワーク接続は、ブラウザで `chat.zalo.me` を開く場合と同一の、公式 Zalo システムへの接続です。
-
-### 削除要請ポリシー
-
-VNG Corporation または Zalo の権限ある代理人が本プロジェクトに関して何らかの要請（削除、名称変更、内容修正など）を行う場合は、**GitHub Issues** または管理者のメールアドレスまでご連絡ください。当方は **72時間以内に回答** し、**あらゆる正当な要請に従う** ことを約束します。
-
-> **要約:** VNG と Zalo チームが素晴らしい製品を生み出したことに深く感謝します。本プロジェクトは、Rust を愛し現代のメッセージングシステムをより深く理解したい小規模な開発者グループによる学習の取り組みに過ぎません。
+- **独自実装と商標について:** すべてのコードはプロトコル互換性研究のため Rust でゼロから記述されており、リリース物に Zalo の固有バイナリは含まれません。`Zalo` の名称は互換対象を示す記述的用途にのみ使用しています。
+- **第三者素材および72時間以内の対応:** 研究参照用の `web-bundle/` およびテスト用スタンプ `src/assets/ami_fat_cat/` は権利者の要請があり次第直ちに削除し、VNG/Zalo や権利者からの正当な要請には **72時間以内に回答・対応**します。
 
 ## 📜 ライセンス
 
-本ソフトウェアは **[MIT](../../LICENSE-MIT) OR [Apache-2.0](../../LICENSE-APACHE)** のデュアルライセンスの下で配布されています。学術目的およびシステムプログラミングの研究として開発されています。
-
+学習およびシステムエンジニアリング研究目的のもと、**[MIT](../../LICENSE-MIT) OR [Apache-2.0](../../LICENSE-APACHE)** のデュアルライセンスで配布されています。

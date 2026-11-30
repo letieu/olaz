@@ -2,113 +2,100 @@
 
 **[Tiếng Việt](../../README.md)** · **[English](README_EN.md)** · **[한국어](README_KO.md)** · **[日本語](README_JA.md)** · **[简体中文](README_ZH.md)**
 
-Electron이나 Chromium 없이 Rust(`eframe`/`egui` + `ratatui`)로 제작되어 Zalo Web/PC API 및 WebSocket과 직접 통신하는 순수 Rust 기반 Zalo 데스크톱 클라이언트입니다.
+Electron이나 Chromium 없이 순수 **Rust**(`eframe`/`egui` + `ratatui`)로 구현되어 Zalo Web/PC API 및 WebSocket과 직접 통신하는 초경량 데스크톱 클라이언트입니다.
 
-- **프로젝트 공식 웹사이트 (다운로드):** [https://ctdozlite.ctdo.net/](https://ctdozlite.ctdo.net/)
-- **공식 릴리스 패키지:** [https://github.com/ctdoteam1110/ctdozlite/releases](https://github.com/ctdoteam1110/ctdozlite/releases)
-- **문서 및 문제 해결:** [기능 및 제한 사항](../TINH_NANG.md) · [알려진 문제](../DA_BIET.md) · [문제 해결 가이드](../KHAC_PHUC_SU_CO.md)
+- **빠른 링크:** [공식 웹사이트](https://ctdozlite.ctdo.net/) · [GitHub Releases](https://github.com/ctdoteam1110/ctdozlite/releases) · [설치 가이드](../CAI_DAT.md)
+- **이슈 등록 전 확인:** [기능 및 제한 사항](../TINH_NANG.md) · [알려진 문제](../DA_BIET.md) · [문제 해결](../KHAC_PHUC_SU_CO.md)
 
----
+![중요 법적 면책 조항 및 지식재산권 안내](../assets/warning-ko.svg)
 
-## ⚡ 주요 특징
+> [!CAUTION]
+> **면책 조항:** 본 프로젝트는 순수 교육 및 프로토콜 상호운용성 연구 목적으로 제작된 **100% 비상업적 오픈소스**이며, **VNG Corporation 및 Zalo와 어떠한 제휴 관계도 없습니다**. 72시간 내 삭제 정책은 [법적 고지 및 감사의 말](#-법적-고지-및-감사의-말)을 참고하십시오.
 
-- **초고속 Rust 성능:** ~0.18초 초고속 콜드 스타트 (<200ms), 대기 상태 RAM 약 149.5 MB (공식 Electron 앱 1.8~1.9 GB 대비 92% 이상 절감), 1개 단일 네이티브 프로세스, 유휴 CPU 0%에 근접.
-- **완벽한 크로스 플랫폼 지원:** Windows 10/11 (MSVC & GNU), macOS (Apple Silicon arm64 & Intel x86_64 Universal), Linux (Debian, Ubuntu, Fedora Wayland/X11).
-- **듀얼 모드 지원:** 풀 피처 GUI (Atom One Dark 테마) 및 터미널 기반 TUI (`ratatui`).
-- **VoIP 음성 및 영상 통화:** 순수 Rust로 구현된 VoIP 엔진 (Annex-B H.264 디코딩, RTP/RTCP 프로토콜, Opus 오디오 리샘플링 지원).
-- **보안 및 프라이버시:** 로컬 SQLite 데이터베이스 (`zalo_history.db`) 저장, `--data-dir`를 통한 데이터 경로 지정 가능, 외부 원격 분석(Telemetry) 0%.
+![Windows에서 실행 중인 ctdozlite 네이티브 UI](../assets/demo-windows.png)
 
 ---
 
-## 📥 다운로드 및 설치
+## ⚡ 성능 요약 (`v0.1.4`)
 
-[GitHub Releases](https://github.com/ctdoteam1110/ctdozlite/releases)에서 사전 빌드된 바이너리를 다운로드할 수 있습니다:
-
-| 운영체제 | 패키지 형태 | 설치 방법 |
+| 항목 (Windows 11, `--release`) | 공식 Electron 앱 | `ctdozlite` (Rust Native) |
 | :--- | :--- | :--- |
-| **Windows** | `.exe` 설치 프로그램 / 포터블 `.zip` | 설치 파일 실행 또는 압축 해제 후 `ctdozlite.exe` 실행 |
-| **macOS** | Universal `.dmg` (Apple Silicon & Intel) | `.dmg` 마운트 후 `ctdozlite.app`을 `/Applications`로 드래그 |
-| **Linux** | `.deb` / `.rpm` / `.AppImage` / `.tar.gz` | 패키지 매니저로 설치하거나 `chmod +x` 실행 권한 부여 후 직접 실행 |
-
-### CLI 명령어 옵션
-
-| 옵션 | 설명 | 실행 예시 |
-| :--- | :--- | :--- |
-| `--data-dir <PATH>` | 세션, 데이터베이스, 캐시, 로그 저장 경로 직접 지정 | `ctdozlite --data-dir ./my-data --gui` |
-| `--print-data-dir` | 사용 중인 데이터 디렉터리 경로 출력 후 즉시 종료 | `ctdozlite --print-data-dir` |
-| `--gui` | 그래픽 사용자 인터페이스(GUI) 모드로 실행 (기본값) | `ctdozlite --gui` |
-| `--tui` | 터미널 콘솔(TUI) 모드로 실행 | `ctdozlite --tui` |
-| `--qr` | TUI 모드 시작 즉시 로그인 QR 코드 생성 요청 | `ctdozlite --tui --qr` |
-| `--logout` | 저장된 세션 로그아웃 및 삭제 후 종료 | `ctdozlite --logout` |
-| `--version` / `-V` | 버전 정보 출력 후 즉시 종료 (데이터 폴더 미생성) | `ctdozlite --version` |
+| **대기 RAM (Working Set)** | 1,800 – 1,975 MB | **~156 MB** *(Private: ~62 – 80 MB, 91% 이상 절감)* |
+| **백그라운드 프로세스** | 7개 프로세스 | **단일 네이티브 프로세스 (1개)** |
+| **창 초기 구동 시간** | 2.5 – 4.0초 | **~0.04 – 0.15초** |
+| **런타임 의존성** | Chromium + Node.js | **순수 네이티브 바이너리** (영상 통화 시 `ffmpeg` 선택) |
 
 ---
 
-## 🛠️ 소스 코드 빌드 방법
+## ✨ 주요 기능
 
-### 사전 요구사항
-- **Rust 툴체인:** Stable Rust (1.80+ 권장, `rustup`으로 설치).
-- **시스템 종속성:**
-  - **Linux:** `libasound2-dev`, `libfontconfig1-dev`, `libx11-dev`, `libxcursor-dev`, `libxi-dev`, `libgl1-mesa-dev`, `ffmpeg`.
-  - **Windows / macOS:** 표준 C 툴체인 및 `ffmpeg` (영상/음성 통화용).
+- **실시간 메시징 및 미디어:** 1:1 및 그룹 채팅, 마이 클라우드, 답장/전달, 리액션, 그룹 투표(Polls), `@멘션`, 클립보드 이미지 붙여넣기(`Ctrl+V`), 베트남어 스티커 추천, PDF/Office 문서 미리보기.
+- **듀얼 모바일 대화 동기화:** Wasmtime 기반 iOS Sync V2(`libzproto_wasm`) 및 Android Sync V1(RSA-2048 + AES-256 + LZMA2) 자동 전환.
+- **3단계 스토리지 매니저 및 다중 계정:** 계정별 분리된 SQLite WAL(`accounts/<uin>_history.db`), **미디어 / 캐시 / 시스템** 용량 분리 관리, 원클릭 캐시 정리 및 저장 폴더 이동.
+- **4자리 PIN 앱 잠금 및 시스템 트레이:** 빠른 잠금(`Ctrl+L`), 유휴/절전 시 자동 잠금, 알림 내용 숨김, Windows/Linux 트레이 지원.
+- **순수 Rust 1:1 VoIP & 듀얼 UI:** ZRTP, Opus 오디오, H.264 영상 통화 및 데스크톱 GUI(`egui`) / 터미널 TUI(`ratatui`), 로컬 REST/MCP 서버, Rhai 스크립트, 텔레그램 양방향 브리지 지원.
+
+---
+
+## 📥 다운로드 및 빠른 실행
+
+**[GitHub Releases](https://github.com/ctdoteam1110/ctdozlite/releases)**에서 운영체제별 패키지를 다운로드할 수 있습니다:
+
+| 운영체제 | 패키지 | 실행 방법 |
+| :--- | :--- | :--- |
+| **Windows** | `.exe` 설치형 / 포터블 `.exe` | 설치 프로그램 실행 또는 `ctdozlite.exe` 바로 실행 |
+| **macOS** | `.dmg` (`arm64`, `x86_64`, Universal) | `.dmg` 마운트 후 `ctdozlite.app`을 `/Applications`로 이동 |
+| **Linux** | `.deb`, `.rpm`, `.AppImage`, `.tar.gz` | 패키지 매니저 설치 또는 `chmod +x` 후 `.AppImage` 실행 |
+
+| 주요 CLI 옵션 | 설명 |
+| :--- | :--- |
+| `ctdozlite --gui` | 데스크톱 GUI 모드 실행 *(기본값)* |
+| `ctdozlite --tui --qr` | 터미널(TUI) 모드 실행 및 즉시 로그인 QR 생성 |
+| `ctdozlite --data-dir <PATH> --gui` | 세션, DB, 미디어, 캐시 저장 경로 직접 지정 |
+| `ctdozlite --logout` | 저장된 로컬 세션 삭제 후 종료 |
+
+<details>
+<summary><b>🛠️ 소스 코드에서 빌드하기 (Rust 1.75+ & CMake 3.15+)</b></summary>
 
 ```bash
-# 리포지토리 클론
 git clone https://github.com/ctdoteam1110/ctdozlite.git
 cd ctdozlite
-
-# 릴리스 바이너리 빌드
-cargo build --release
-
-# GUI 실행
-./target/release/ctdozlite --gui
+CMAKE_POLICY_VERSION_MINIMUM=3.5 cargo build --release --locked --bin ctdozlite
 ```
+</details>
+
+---
+
+## 🔒 보안 및 개인정보 보호
+
+![보안 경고 — 세션 인증키 및 개인정보 보호](../assets/security-ko.svg)
+
+> [!CAUTION]
+> - **세션 파일 유출 주의 ([`SESSION_SECURITY.md`](../../SESSION_SECURITY.md)):** `session.json`에는 재로그인 없이 계정에 접근할 수 있는 `zpw_sek`, `zpw_enk` 키가 포함되어 있습니다. `session.json`, `*.db`, `app_settings.json`, `*.log` 파일을 **절대 공유하거나 이슈에 첨부·Git에 커밋하지 마십시오**. 유출 시 즉시 모바일 Zalo 앱에서 원격 로그아웃하십시오.
+> - **로컬 우선 프라이버시:** 기본적으로 공식 Zalo 서버에만 연결되며, 사용자가 **AI 어시스턴트** 또는 **텔레그램 브리지**를 직접 활성화한 경우에만 지정한 서비스로 데이터가 전달됩니다.
 
 ---
 
 ## 🏆 주요 기여자 (Key Contributors)
 
-리포지토리에 핵심 코드를 기여한 대표 개발자 명단:
+| 기여자 | GitHub | 주요 기여 내역 |
+| :--- | :--- | :--- |
+| **TIPC1110** | [@TIPC1110](https://github.com/TIPC1110) | 핵심 아키텍처, VoIP 엔진, `egui` 프레임워크, 연락처/피드, 앱 잠금, 3단계 스토리지 매니저 및 릴리스 |
+| **Đỗ Trung Thành** | [@thanhdo1110](https://github.com/thanhdo1110) | 모듈형 GUI, Atom One Dark, MCP/REST API, 예약 메시지, 자동 업데이터 및 25+ 이슈 해결 |
+| **Thuong Tin** | [@thuongtin](https://github.com/thuongtin) | 10개 PR: `--data-dir`, macOS 헬퍼, 원자적 세션 저장, 미디어 캐시, 메시지 고유 식별 및 인용 점프 |
+| **커뮤니티 핵심 기여자** | [@cuongdm75](https://github.com/cuongdm75) · [@Fin12n](https://github.com/Fin12n) · [@hoanglong149](https://github.com/hoanglong149) · [@ngxccc](https://github.com/ngxccc) · [@TraiNguyenVan](https://github.com/TraiNguyenVan) · [@ducseul](https://github.com/ducseul) · [@gr219](https://github.com/gr219) · [@GrootTheDeveloper](https://github.com/GrootTheDeveloper) · [@minhngoc2512](https://github.com/minhngoc2512) · [@Leoaxo098](https://github.com/Leoaxo098) · [@ziq3](https://github.com/ziq3) | Wasmtime Sync V2, TUI LLM 에이전트, 텔레그램 브리지, 파일 카드/전달, Linux IME, 다중 계정, 트레이, Twemoji 및 투표 |
 
-| 기여자 | GitHub | 주요 역할 | 기여 규모 |
-| :--- | :--- | :--- | :---: |
-| **TIPC1110** | [@TIPC1110](https://github.com/TIPC1110) | 핵심 아키텍처, VoIP 통화 엔진, egui 프레임워크, 연락처 및 소셜 피드, 크로스 플랫폼 및 v0.1.0 릴리스 | **> 75,600+ 줄** |
-| **Đỗ Trung Thành (thanhdo1110)** | [@thanhdo1110](https://github.com/thanhdo1110) | 모듈형 GUI 리팩터링, Atom One Dark, MCP/REST API, 예약 메시지, GitHub API 자동 업데이트, 25+ 이슈 해결 및 v0.1.0 릴리스 | **> 35,600+ 줄** 🏆 |
-| **Thuong Tin** | [@thuongtin](https://github.com/thuongtin) | 10개 PR: OS 타임존, 데이터 디렉터리, macOS 헬퍼, 세션 원자적 저장, 미디어 캐시, 업데이터, 메시지 모델, 메시지 고유 식별자 중복 방지 (#61), 인용 메시지 이동 (#60), macOS 알림 권한 (#59) | **> 11,500+ 줄** 🏆 |
-| **ngxccc** | [@ngxccc](https://github.com/ngxccc) | 5개 PR: 엔지니어링 표준 수립, 세션 안전성 확보, 네트워크 도메인 확인 | **> 3,400+ 줄** |
-| **GrootTheDeveloper** | [@GrootTheDeveloper](https://github.com/GrootTheDeveloper) | 8개 PR: SQLite 빠른 시작 최적화, 그룹/클라우드 기록 동기화(#45), 워커 폴 타이머(#46), 채팅 가상화, CJK 폰트 지연 로딩 | **~950+ 줄** |
-
-> *참고: 버그 제보, 기능 제안, PR을 포함한 모든 기여자의 전체 명단은 [기여자 명예의 전당](https://ctdozlite.ctdo.net/contributors.html)에서 확인하실 수 있습니다.*
+👉 전체 **117명 이상의 기여자 명단**: **[기여자 명예의 전당](https://ctdozlite.ctdo.net/contributors.html)**.
 
 ---
 
+## 🙏 법적 고지 및 감사의 말
 
----
+수천만 명의 사용자를 위한 메신저 플랫폼을 구축한 **VNG Corporation** 및 **Zalo** 개발팀에 깊이 감사드립니다.
 
-## 🙏 감사의 말
-
-`ctdozlite`는 베트남 수천만 사용자에게 서비스를 제공하는 뛰어난 메신저 플랫폼을 만든 **VNG Corporation**과 **Zalo** 개발팀에게 깊은 감사를 표합니다.
-
-### 프로젝트 목적
-
-- 본 프로젝트는 **단 하나의 목적**을 위해 존재합니다: 학습 및 시스템 엔지니어링 연구, 즉 현대 메신저 애플리케이션이 네트워크 프로토콜, 암호화, 네이티브 데스크톱 아키텍처 계층에서 어떻게 동작하는지 이해하는 것입니다.
-- 모든 소스 코드는 **Rust로 처음부터 작성**되었습니다. 패킷 프레이밍, 요청 서명, 파라미터 인코딩 방식을 이해하기 위해 관리자는 **공개 배포된** Zalo 설치 패키지와 함께 제공되는 네이티브 라이브러리에 대한 **정적 분석**(열람 및 디컴파일)을 수행했습니다. 그 결과는 **독립적 재구현을 위한 참고 자료로만** 사용되었으며, Zalo의 기계어 코드, JS/WASM 소스, `.so`, `.dex`, APK 파일은 본 저장소에 복사·삽입·재배포되지 않습니다. 분석용으로 풀어둔 디렉터리(`xapk_extracted/`, `test_lab/`)는 저장소 **밖에** 있으며 커밋되지 않습니다.
-- **제3자 저작물 고지:** `src/assets/ami_fat_cat/` 에 포함된 스티커 세트는 **제3자(원작자)의 저작물**입니다. VNG/Zalo의 자산이 아니며 당사는 이에 대한 어떠한 권리도 주장하지 않습니다. UI 테스트 목적으로만 포함되었고, 권리자의 요청이 있으면 즉시 삭제합니다.
-- 당사는 `Zalo` 상표, 로고 또는 VNG의 지식재산권을 **소유하지 않으며 소유권을 주장하지 않습니다**. `Zalo`라는 이름은 본 소프트웨어가 **어떤 서비스의 프로토콜과 호환되는지**를 설명하기 위한 서술적 용도로만 사용됩니다.
-- 본 프로젝트는 **완전히 비상업적**입니다: 100% 오픈 소스, 요금 없음, 광고 없음, 데이터 판매 없음.
-
-### 데이터 프라이버시
-
-- 모든 메시지와 사용자 데이터는 **사용자 컴퓨터에 로컬로** 저장됩니다 (`zalo_history.db`, `session.json`, `threads_cache.json`).
-- 애플리케이션은 관리자 서버나 제3자에게 **어떤 데이터도 전송하지 않습니다**. 유일한 네트워크 연결은 브라우저로 `chat.zalo.me`에 접속할 때와 동일하게 공식 Zalo 시스템으로 향합니다.
-
-### 삭제 요청 정책
-
-VNG Corporation 또는 Zalo의 권한 있는 대리인이 본 프로젝트와 관련하여 어떠한 요청(삭제, 이름 변경, 내용 조정 등)을 하시려면 **GitHub Issues** 또는 관리자 이메일로 연락해 주시기 바랍니다. 당사는 **72시간 이내에 답변**하고 **모든 정당한 요청을 준수**할 것을 약속합니다.
-
-> **요약:** VNG와 Zalo 팀이 훌륭한 제품을 만들어 주신 것에 깊이 감사드립니다. 본 프로젝트는 Rust를 사랑하고 현대 메신저 시스템을 더 깊이 이해하고자 하는 소규모 개발자 그룹의 학습 노력일 뿐입니다.
+- **독자 구현 및 상표권 안내:** 모든 코드는 정적 프로토콜 분석을 바탕으로 Rust로 처음부터 독자 작성되었으며, 릴리스에 Zalo 원본 바이너리를 포함하지 않습니다. `Zalo` 명칭은 호환 대상 설명 목적으로만 사용됩니다.
+- **제3자 자산 및 72시간 내 조치 약속:** 연구 참조용 `web-bundle/` 및 테스트용 `src/assets/ami_fat_cat/` 자산은 권리자의 요청 시 즉시 삭제되며, VNG/Zalo 또는 권리자의 모든 정당한 요청(**GitHub Issues** 또는 이메일)에 **72시간 이내 응답 및 조치**합니다.
 
 ## 📜 라이선스
 
-이 프로젝트는 **[MIT](../../LICENSE-MIT) OR [Apache-2.0](../../LICENSE-APACHE)** 듀얼 라이선스 하에 배포됩니다. 본 프로젝트는 순수 학술 및 시스템 프로그래밍 연구 목적으로 개발되었습니다.
-
+교육 및 시스템 엔지니어링 연구 목적으로 **[MIT](../../LICENSE-MIT) OR [Apache-2.0](../../LICENSE-APACHE)** 듀얼 라이선스 하에 배포됩니다.
