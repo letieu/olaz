@@ -474,3 +474,14 @@ pub fn mark_scheduled_failed(db_path: &str, id: i64, err: &str) -> Result<()> {
     )?;
     Ok(())
 }
+
+/// Transition any stale `'sending'` rows left behind by an abrupt process exit to `'failed'`
+/// so they become visible and editable/retryable instead of being silently re-sent.
+pub fn recover_stale_sending_messages(db_path: &str) -> Result<usize> {
+    let conn = open_scheduler_db(db_path)?;
+    let updated = conn.execute(
+        "UPDATE scheduled_messages SET status = 'failed', error_msg = ?1 WHERE status = 'sending'",
+        params!["Ứng dụng đã đóng đột ngột khi đang gửi — vui lòng kiểm tra và thử lại"],
+    )?;
+    Ok(updated)
+}

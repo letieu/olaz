@@ -1169,13 +1169,13 @@ impl ZaloGuiApp {
                                             ui.painter().rect_filled(
                                                 ic_rect,
                                                 Rounding::same(6.0),
-                                                pal.primary.linear_multiply(0.15),
+                                                pal.soft_tint(pal.primary),
                                             );
                                             draw_icon_sticker(
                                                 ui.painter(),
                                                 ic_rect.center(),
                                                 18.0,
-                                                pal.primary,
+                                                pal.primary_hover,
                                             );
                                         }
 

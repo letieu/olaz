@@ -1679,7 +1679,10 @@ fn emit_sticker_image_ready(
 
 fn emit_sticker_image_failed(gui_tx: &Option<VideoFrameTx>, key: String) {
     if let Some(tx) = gui_tx {
-        let _ = tx.send(crate::gui::GuiEvent::StickerImageFailed { key });
+        let _ = tx.send(crate::gui::GuiEvent::StickerImageFailed {
+            key,
+            permanent: false,
+        });
     }
 }
 

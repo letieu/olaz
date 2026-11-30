@@ -2085,10 +2085,16 @@ impl ZaloGuiApp {
         );
         ui.add_space(6.0);
 
+        let secondary_fill = if pal.is_dark {
+            pal.bg_hover
+        } else {
+            Color32::from_rgb(241, 245, 249)
+        };
+
         egui::Frame::none()
             .fill(pal.bg_elevated)
             .stroke(Stroke::new(1.0_f32, pal.border))
-            .rounding(Rounding::same(8.0))
+            .rounding(Rounding::same(10.0))
             .inner_margin(Margin::symmetric(14.0, 12.0))
             .show(ui, |ui| {
                 ui.set_min_width(ui.available_width());
@@ -2106,11 +2112,13 @@ impl ZaloGuiApp {
                         let enable_btn = egui::Button::new(
                             RichText::new("Bật khoá bảo mật")
                                 .color(pal.primary_fg)
-                                .size(13.0)
+                                .size(12.5)
                                 .strong(),
                         )
                         .fill(pal.primary)
-                        .rounding(Rounding::same(6.0));
+                        .stroke(Stroke::NONE)
+                        .rounding(Rounding::same(7.0))
+                        .min_size(Vec2::new(0.0, 30.0));
                         if ui
                             .add(enable_btn)
                             .on_hover_cursor(CursorIcon::PointingHand)
@@ -2203,8 +2211,17 @@ impl ZaloGuiApp {
                                     },
                                 }
                             }
+                            let cancel_btn = egui::Button::new(
+                                RichText::new("Huỷ")
+                                    .size(12.5)
+                                    .color(pal.text_primary),
+                            )
+                            .fill(secondary_fill)
+                            .stroke(Stroke::new(1.0_f32, pal.border))
+                            .rounding(Rounding::same(7.0))
+                            .min_size(Vec2::new(0.0, 30.0));
                             if ui
-                                .button("Huỷ")
+                                .add(cancel_btn)
                                 .on_hover_cursor(CursorIcon::PointingHand)
                                 .clicked()
                             {
@@ -2240,11 +2257,13 @@ impl ZaloGuiApp {
                         let lock_btn = egui::Button::new(
                             RichText::new(format!("Khoá ngay ({quick_lock_shortcut})"))
                                 .color(pal.primary_fg)
-                                .size(12.2)
+                                .size(12.5)
                                 .strong(),
                         )
                         .fill(pal.primary)
-                        .rounding(Rounding::same(6.0));
+                        .stroke(Stroke::NONE)
+                        .rounding(Rounding::same(7.0))
+                        .min_size(Vec2::new(0.0, 30.0));
                         if ui
                             .add(lock_btn)
                             .on_hover_cursor(CursorIcon::PointingHand)
@@ -2256,12 +2275,8 @@ impl ZaloGuiApp {
                         let changing_active =
                             self.app_lock_ui.settings_action == AppLockSettingsAction::Changing;
                         let change_btn = egui::Button::new(
-                            RichText::new("Đổi mã khoá").size(12.2).color(if changing_active {
-                                if pal.is_dark {
-                                    pal.primary_hover
-                                } else {
-                                    pal.primary
-                                }
+                            RichText::new("Đổi mã khoá").size(12.5).color(if changing_active {
+                                pal.primary_hover
                             } else {
                                 pal.text_primary
                             }),
@@ -2269,8 +2284,14 @@ impl ZaloGuiApp {
                         .fill(if changing_active {
                             pal.bg_selected
                         } else {
-                            pal.bg_input_track
-                        });
+                            secondary_fill
+                        })
+                        .stroke(Stroke::new(
+                            1.0_f32,
+                            if changing_active { pal.primary } else { pal.border },
+                        ))
+                        .rounding(Rounding::same(7.0))
+                        .min_size(Vec2::new(0.0, 30.0));
                         if ui
                             .add(change_btn)
                             .on_hover_cursor(CursorIcon::PointingHand)
@@ -2290,7 +2311,7 @@ impl ZaloGuiApp {
                         let disabling_active =
                             self.app_lock_ui.settings_action == AppLockSettingsAction::Disabling;
                         let disable_btn = egui::Button::new(
-                            RichText::new("Tắt khoá bảo mật").size(12.2).color(
+                            RichText::new("Tắt khoá bảo mật").size(12.5).color(
                                 if disabling_active {
                                     pal.danger_text
                                 } else {
@@ -2299,10 +2320,20 @@ impl ZaloGuiApp {
                             ),
                         )
                         .fill(if disabling_active {
-                            pal.danger.linear_multiply(0.16)
+                            pal.soft_tint(pal.danger)
                         } else {
-                            pal.bg_input_track
-                        });
+                            secondary_fill
+                        })
+                        .stroke(Stroke::new(
+                            1.0_f32,
+                            if disabling_active {
+                                pal.soft_stroke(pal.danger)
+                            } else {
+                                pal.border
+                            },
+                        ))
+                        .rounding(Rounding::same(7.0))
+                        .min_size(Vec2::new(0.0, 30.0));
                         if ui
                             .add(disable_btn)
                             .on_hover_cursor(CursorIcon::PointingHand)

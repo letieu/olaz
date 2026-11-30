@@ -461,3 +461,32 @@ pub fn mask_toast_text(
 pub fn popup_allows_interaction(app_locked: bool) -> bool {
     !app_locked
 }
+
+/// Hash a 4-digit hidden-chat PIN with a fresh CSPRNG salt and PBKDF2-HMAC-SHA256.
+pub fn create_hidden_pin_digest(pin: &str) -> Result<(String, String)> {
+    validate_passcode(PasscodeMode::Pin4, pin).map_err(|msg| anyhow::anyhow!(msg))?;
+    generate_salt_and_hash(pin)
+}
+
+/// Constant-time verification of a 4-digit hidden-chat PIN against Base64 salt and digest.
+pub fn verify_hidden_pin_digest(pin: &str, salt_b64: &str, hash_b64: &str) -> bool {
+    if validate_passcode(PasscodeMode::Pin4, pin).is_err() {
+        return false;
+    }
+    let Ok(salt) = STANDARD.decode(salt_b64.trim()) else {
+        return false;
+    };
+    let Ok(expected) = STANDARD.decode(hash_b64.trim()) else {
+        return false;
+    };
+    if salt.is_empty() || expected.len() != 32 {
+        return false;
+    }
+    let computed = pbkdf2_hmac_sha256(pin.as_bytes(), &salt, DEFAULT_ITERATIONS);
+    constant_time_eq(&computed, &expected)
+}
+
+/// Return whether hidden-chat PIN protection is configured and active.
+pub fn hidden_chat_requires_pin(pin_enabled: bool, salt_b64: &str, hash_b64: &str) -> bool {
+    pin_enabled && !salt_b64.trim().is_empty() && !hash_b64.trim().is_empty()
+}
