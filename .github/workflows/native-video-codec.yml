@@ -11,6 +11,9 @@ on:
       - 'crates/native-video-codec/**'
       - '.github/workflows/native-video-codec.yml'
 
+permissions:
+  contents: read
+
 jobs:
   codec-tests:
     strategy:
@@ -22,6 +25,8 @@ jobs:
       CMAKE_POLICY_VERSION_MINIMUM: '3.5'
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: dtolnay/rust-toolchain@stable
       - name: Install assembler (Linux)
         if: runner.os == 'Linux'

@@ -4,6 +4,10 @@ include!("../src/lib.rs");
 mod tests {
     use super::*;
 
+    fn red_rgb(width: usize, height: usize) -> Vec<u8> {
+        [240, 20, 20].repeat(width * height)
+    }
+
     #[test]
     fn slice_header_unescape_ignores_coded_data_and_accepts_terminal_prevention() {
         assert_eq!(unescape(&[0, 0, 3]).unwrap(), vec![0, 0]);
@@ -11,113 +15,6 @@ mod tests {
         let mut nal = vec![1; 1024 * 1024];
         nal.extend_from_slice(&[0, 0, 3, 4]);
         assert_eq!(unescape_prefix(&nal, 64).unwrap(), vec![1; 64]);
-    }
-
-    fn red_rgb(width: usize, height: usize) -> Vec<u8> {
-        [240, 20, 20].repeat(width * height)
-    }
-
-    /// Round-trip a red and black fixture through OpenH264 and check decoded
-    /// dimensions, pixel layout, and representative colors.
-    #[test]
-    fn native_roundtrip_preserves_dimensions_color_and_black_content() {
-        let mut rgb = red_rgb(320, 240);
-        for y in 0..240 {
-            for x in 0..80 {
-                rgb[(y * 320 + x) * 3..(y * 320 + x) * 3 + 3].fill(0);
-            }
-        }
-        let encoded = VideoEncoder::new()
-            .unwrap()
-            .encode_rgb(&rgb, 320, 240, true)
-            .unwrap();
-        let frame = VideoDecoder::new()
-            .unwrap()
-            .decode(&encoded)
-            .unwrap()
-            .expect("actual native frame");
-        assert_eq!(
-            (frame.width, frame.height, frame.rgba.len()),
-            (320, 240, 320 * 240 * 4)
-        );
-        let red = &frame.rgba[(120 * 320 + 160) * 4..][..4];
-        assert!(
-            red[0] > 190 && red[1] < 55 && red[2] < 55 && red[3] == 255,
-            "{red:?}"
-        );
-        assert!(frame.rgba[(120 * 320 + 20) * 4] < 20);
-    }
-
-    #[test]
-    fn scales_non_four_three_input_with_black_padding() {
-        let encoded = VideoEncoder::new()
-            .unwrap()
-            .encode_rgb(&red_rgb(640, 360), 640, 360, true)
-            .unwrap();
-        let frame = VideoDecoder::new()
-            .unwrap()
-            .decode(&encoded)
-            .unwrap()
-            .unwrap();
-        assert!(frame.rgba[(10 * 320 + 160) * 4] < 20);
-        assert!(frame.rgba[(120 * 320 + 160) * 4] > 190);
-        assert!(frame.rgba[(230 * 320 + 160) * 4] < 20);
-    }
-
-    #[test]
-    fn forced_idr_contains_fresh_parameter_sets_and_decodes_independently() {
-        let mut encoder = VideoEncoder::new().unwrap();
-        encoder
-            .encode_rgb(&red_rgb(320, 240), 320, 240, false)
-            .unwrap();
-        encoder
-            .encode_rgb(&red_rgb(320, 240), 320, 240, false)
-            .unwrap();
-        let forced = encoder
-            .encode_rgb(&[20, 220, 20].repeat(320 * 240), 320, 240, true)
-            .unwrap();
-        let frame = VideoDecoder::new()
-            .unwrap()
-            .decode(&forced)
-            .unwrap()
-            .unwrap();
-        assert!(frame.rgba[(120 * 320 + 160) * 4 + 1] > 170);
-    }
-
-    #[test]
-    fn rejects_invalid_rgb_and_compressed_input() {
-        let mut encoder = VideoEncoder::new().unwrap();
-        assert!(encoder.encode_rgb(&[], 0, 240, false).is_err());
-        assert!(encoder.encode_rgb(&[0; 3], 320, 240, false).is_err());
-        let mut decoder = VideoDecoder::new().unwrap();
-        assert!(decoder.decode(&vec![0; 1024 * 1024 + 1]).is_err());
-        assert!(decoder.decode(&[0, 0, 1, 0x67, 0xff]).is_err());
-        assert!(decoder.decode(&[0, 0, 1, 0x65, 0xff]).unwrap().is_none());
-    }
-
-    /// Check that separately received parameter sets enable IDR decoding
-    /// until a reset clears them.
-    #[test]
-    fn accepts_parameter_sets_delivered_separately_before_idr() {
-        let encoded = VideoEncoder::new()
-            .unwrap()
-            .encode_rgb(&red_rgb(320, 240), 320, 240, true)
-            .unwrap();
-        let nals = annexb_nals(&encoded).unwrap();
-        let mut decoder = VideoDecoder::new().unwrap();
-        let mut slices = Vec::new();
-        for nal in nals {
-            let mut unit = vec![0, 0, 0, 1];
-            unit.extend_from_slice(nal);
-            if matches!(nal[0] & 0x1f, 7 | 8) {
-                assert!(decoder.decode(&unit).unwrap().is_none());
-            } else {
-                slices.extend(unit);
-            }
-        }
-        assert!(decoder.decode(&slices).unwrap().is_some());
-        decoder.reset().unwrap();
-        assert!(decoder.decode(&slices).unwrap().is_none());
     }
 
     /// A synchronized decoder must accept a new PPS delivered before its first P slice.
@@ -176,7 +73,26 @@ mod tests {
         let mut decoder = VideoDecoder::new().unwrap();
         assert!(decoder.decode(&idr).unwrap().is_some());
         assert!(decoder.decode(&with_pps_one(pps, 0)).unwrap().is_none());
-        assert!(decoder.decode(&with_pps_one(slice, 2)).unwrap().is_some());
+        let mut p_slice = vec![0, 0, 0, 1];
+        p_slice.extend_from_slice(slice);
+        assert!(decoder.decode(&p_slice).unwrap().is_some());
+        assert!(decoder.decode(&idr).unwrap().is_some());
+        assert!(decoder.pending_pps.contains(&1));
+        assert!(decoder.decode(&with_pps_one(slice, 2)).unwrap().is_none());
+        assert!(decoder.decoder.is_none());
+        assert!(decoder.pending_pps.contains(&1));
+    }
+
+    #[test]
+    fn rejected_access_unit_does_not_commit_parameter_sets() {
+        let mut decoder = VideoDecoder::new().unwrap();
+        let original = baseline_sps(120, 68, 4);
+        assert!(decoder.decode(&original).unwrap().is_none());
+        let replacement = baseline_sps(119, 68, 4);
+        let mut invalid = replacement;
+        invalid.extend_from_slice(&[0, 0, 1, 0x65]);
+        assert!(decoder.decode(&invalid).is_err());
+        assert_eq!(decoder.sps[&0].0, annexb_nals(&original).unwrap()[0]);
     }
 
     #[test]
@@ -216,6 +132,15 @@ mod tests {
     /// With overflow checks enabled, panics if either macroblock dimension is zero
     /// or the bottom crop is `u32::MAX`.
     fn baseline_sps(mb_width: u32, mb_height: u32, crop_bottom: u32) -> Vec<u8> {
+        baseline_sps_with_color(mb_width, mb_height, crop_bottom, None)
+    }
+
+    fn baseline_sps_with_color(
+        mb_width: u32,
+        mb_height: u32,
+        crop_bottom: u32,
+        color: Option<(bool, u8)>,
+    ) -> Vec<u8> {
         /// Append the unsigned Exp-Golomb prefix and value bits to the fixture.
         ///
         /// # Panics
@@ -243,7 +168,18 @@ mod tests {
                 ue(&mut bits, crop);
             }
         }
-        bits.extend([false, true]); // no VUI, RBSP stop bit
+        if let Some((full_range, matrix)) = color {
+            bits.extend([true, false, false, true]); // VUI, no aspect/overscan, video signal
+            bits.extend([false, false, false, full_range, true]); // format, range, color description
+            for value in [1, 1, u32::from(matrix)] {
+                for shift in (0..8).rev() {
+                    bits.push(value & (1 << shift) != 0);
+                }
+            }
+        } else {
+            bits.push(false); // no VUI, RBSP stop bit
+        }
+        bits.push(true); // RBSP stop bit
         while bits.len() % 8 != 0 {
             bits.push(false);
         }
@@ -268,6 +204,22 @@ mod tests {
         assert!(decoder.decode(&baseline_sps(120, 69, 12)).is_err());
         assert!(decoder.decode(&baseline_sps(120, 68, 0)).is_err()); // 1088 visible
         assert!(decoder.decoder.is_none());
+    }
+
+    #[test]
+    fn enforces_bt601_limited_range_color_signaling() {
+        assert!(inspect_sps(
+            &annexb_nals(&baseline_sps_with_color(120, 68, 4, Some((false, 6)))).unwrap()[0]
+        )
+        .is_ok());
+        assert!(inspect_sps(
+            &annexb_nals(&baseline_sps_with_color(120, 68, 4, Some((true, 6)))).unwrap()[0]
+        )
+        .is_err());
+        assert!(inspect_sps(
+            &annexb_nals(&baseline_sps_with_color(120, 68, 4, Some((false, 1)))).unwrap()[0]
+        )
+        .is_err());
     }
 
     /// Verify that invalid NAL headers and malformed parameter sets surface

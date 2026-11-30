@@ -6,7 +6,7 @@ use openh264::encoder::{
 };
 use openh264::formats::{RgbSliceU8, YUVBuffer, YUVSource};
 use openh264::OpenH264API;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 const MAX_UNIT: usize = 1024 * 1024;
 const WIDTH: usize = 320;
@@ -114,7 +114,8 @@ pub struct VideoDecoder {
     decoder: Option<Decoder>,
     sps: BTreeMap<u32, (Vec<u8>, SpsInfo)>,
     pps: BTreeMap<u32, (Vec<u8>, u32)>,
-    parameter_sets_pending: bool,
+    pending_sps: BTreeSet<u32>,
+    pending_pps: BTreeSet<u32>,
     synchronized: bool,
 }
 impl VideoDecoder {
@@ -126,7 +127,8 @@ impl VideoDecoder {
             decoder: None,
             sps: BTreeMap::new(),
             pps: BTreeMap::new(),
-            parameter_sets_pending: false,
+            pending_sps: BTreeSet::new(),
+            pending_pps: BTreeSet::new(),
             synchronized: false,
         })
     }
@@ -141,10 +143,27 @@ impl VideoDecoder {
     /// # Errors
     /// Returns an error on invalid, oversized, or undecodable input.
     pub fn decode(&mut self, annexb: &[u8]) -> Result<Option<DecodedFrame>> {
+        let parameter_sets = annexb_nals(annexb)
+            .ok()
+            .filter(|nals| nals.iter().any(|nal| matches!(nal[0] & 0x1f, 7 | 8)));
+        let snapshot = parameter_sets.map(|_| {
+            (
+                self.sps.clone(),
+                self.pps.clone(),
+                self.pending_sps.clone(),
+                self.pending_pps.clone(),
+            )
+        });
         let result = self.decode_inner(annexb);
         if result.is_err() {
             self.decoder = None;
             self.synchronized = false;
+            if let Some((sps, pps, pending_sps, pending_pps)) = snapshot {
+                self.sps = sps;
+                self.pps = pps;
+                self.pending_sps = pending_sps;
+                self.pending_pps = pending_pps;
+            }
         }
         result
     }
@@ -167,8 +186,9 @@ impl VideoDecoder {
             if nal[0] & 0x1f == 7 {
                 ensure!(nal.len() <= 65536, "SPS exceeds limit");
                 let info = inspect_sps(nal)?;
-                self.parameter_sets_pending |=
-                    self.sps.get(&info.id).is_none_or(|old| old.0 != *nal);
+                if self.sps.get(&info.id).is_none_or(|old| old.0 != *nal) {
+                    self.pending_sps.insert(info.id);
+                }
                 if self.sps.get(&info.id).is_some_and(|old| old.0 != *nal) {
                     self.decoder = None;
                     self.synchronized = false;
@@ -189,10 +209,8 @@ impl VideoDecoder {
                 let id = bits.ue()?;
                 let sps_id = bits.ue()?;
                 ensure!(id < 256 && sps_id < 32, "invalid parameter-set ID");
-                self.parameter_sets_pending |= self.pps.get(&id).is_none_or(|old| old.0 != *nal);
-                if self.pps.get(&id).is_some_and(|old| old.0 != *nal) {
-                    self.decoder = None;
-                    self.synchronized = false;
+                if self.pps.get(&id).is_none_or(|old| old.0 != *nal) {
+                    self.pending_pps.insert(id);
                 }
                 let old_len = self.pps.get(&id).map_or(0, |old| old.0.len());
                 ensure!(
@@ -214,6 +232,7 @@ impl VideoDecoder {
         let mut has_slice = false;
         let mut has_idr = false;
         let mut expected = None;
+        let mut active_pps = BTreeSet::new();
         for nal in &nals {
             if matches!(nal[0] & 0x1f, 1 | 5) {
                 has_slice = true;
@@ -225,6 +244,7 @@ impl VideoDecoder {
                 let slice_type = bits.ue()?;
                 ensure!(slice_type <= 9, "invalid H264 slice type");
                 let pps_id = bits.ue()?;
+                active_pps.insert(pps_id);
                 let Some((_, sps_id)) = self.pps.get(&pps_id) else {
                     return Ok(None);
                 };
@@ -238,15 +258,26 @@ impl VideoDecoder {
                 expected = Some((info.width, info.height));
             }
         }
+        let active_sps: BTreeSet<_> = active_pps
+            .iter()
+            .filter_map(|id| self.pps.get(id).map(|(_, sps_id)| *sps_id))
+            .collect();
+        if !has_idr && active_pps.iter().any(|id| self.pending_pps.contains(id)) {
+            self.decoder = None;
+            self.synchronized = false;
+        }
         if !has_slice || (!self.synchronized && !has_idr) {
             return Ok(None);
         }
-        let prepend_sets = self.decoder.is_none() || has_idr || self.parameter_sets_pending;
+        let prepend_sets = self.decoder.is_none()
+            || has_idr
+            || active_pps.iter().any(|id| self.pending_pps.contains(id))
+            || active_sps.iter().any(|id| self.pending_sps.contains(id));
         let set_bytes = if prepend_sets {
-            self.sps
-                .values()
-                .map(|x| x.0.len() + 4)
-                .chain(self.pps.values().map(|x| x.0.len() + 4))
+            active_sps
+                .iter()
+                .map(|id| self.sps[id].0.len() + 4)
+                .chain(active_pps.iter().map(|id| self.pps[id].0.len() + 4))
                 .sum()
         } else {
             0
@@ -262,11 +293,10 @@ impl VideoDecoder {
         );
         let mut packet = Vec::with_capacity(set_bytes + slice_bytes);
         if prepend_sets {
-            for nal in self
-                .sps
-                .values()
-                .map(|x| &x.0)
-                .chain(self.pps.values().map(|x| &x.0))
+            for nal in active_sps
+                .iter()
+                .map(|id| &self.sps[id].0)
+                .chain(active_pps.iter().map(|id| &self.pps[id].0))
             {
                 ensure!(
                     packet.len() + 4 + nal.len() <= MAX_UNIT,
@@ -297,7 +327,14 @@ impl VideoDecoder {
         let frame = decoder
             .decode(&packet)
             .context("decode native H264 frame")?;
-        self.parameter_sets_pending = false;
+        if prepend_sets {
+            for id in &active_pps {
+                self.pending_pps.remove(id);
+            }
+            for id in &active_sps {
+                self.pending_sps.remove(id);
+            }
+        }
         let Some(yuv) = frame else {
             return Ok(None);
         };
@@ -574,7 +611,32 @@ fn inspect_sps(nal: &[u8]) -> Result<SpsInfo> {
         crop_x = (u64::from(bits.ue()?) + u64::from(bits.ue()?)) * 2;
         crop_y = (u64::from(bits.ue()?) + u64::from(bits.ue()?)) * 2 * factor;
     }
-    bits.read(1)?;
+    if bits.read(1)? != 0 {
+        if bits.read(1)? != 0 {
+            let aspect_ratio_idc = bits.read(8)?;
+            if aspect_ratio_idc == 255 {
+                bits.read(16)?;
+                bits.read(16)?;
+            }
+        }
+        if bits.read(1)? != 0 {
+            bits.read(1)?;
+        }
+        if bits.read(1)? != 0 {
+            bits.read(3)?;
+            let full_range = bits.read(1)? != 0;
+            if bits.read(1)? != 0 {
+                bits.read(8)?;
+                bits.read(8)?;
+                let matrix_coefficients = bits.read(8)?;
+                ensure!(
+                    matrix_coefficients == 5 || matrix_coefficients == 6,
+                    "unsupported H264 color matrix"
+                );
+            }
+            ensure!(!full_range, "full-range H264 is unsupported");
+        }
+    }
     let coded_width = mb_width * 16;
     let coded_height = map_height * 16 * factor;
     ensure!(
