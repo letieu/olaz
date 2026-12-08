@@ -1022,7 +1022,7 @@ pub struct PolledControlEvents {
     pub mute: Vec<crate::chat::MuteControlEvent>,
     pub typing: Vec<crate::chat::TypingEvent>,
     pub seen: Vec<crate::chat::SeenEvent>,
-    pub sync: Vec<crate::chat::MobileSyncControlEvent>,
+    pub sync: Vec<crate::chat::SyncControlEventV2>,
     pub archived_chat: Vec<crate::chat::ArchivedChatControlEvent>,
     pub archived_chat_status: Vec<crate::chat::ArchivedChatStatusEvent>,
     /// True on an initial-cursor poll when historical `my_settings` events contained
@@ -1082,7 +1082,7 @@ pub fn decode_polled_control_events(
             archived_status_needs_resync: !archived_chat_status.is_empty(),
         };
     }
-    let sync = crate::chat::extract_mobile_sync_controls(data_node);
+    let sync = crate::chat::extract_sync_control_events_v2(data_node);
     let voip = extract_voip_controls(data_node);
     PolledControlEvents {
         voip,
@@ -1163,7 +1163,11 @@ pub async fn poll_control_events(
         batch.mute,
         batch.typing,
         batch.seen,
-        batch.sync,
+        batch
+            .sync
+            .into_iter()
+            .filter_map(crate::chat::SyncControlEventV2::into_legacy)
+            .collect(),
     ))
 }
 
