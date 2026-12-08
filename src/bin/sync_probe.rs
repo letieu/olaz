@@ -17,6 +17,7 @@ async fn main() -> Result<()> {
         bail!("Không đọc được session.json ({e})");
     }
     let li = s.login.clone().unwrap();
+    zalo_rust::account_manager::set_active_uin(&li.uin);
     println!("✓ Session: {} ({})", li.display_name, li.uin);
 
     // Nối WS để nhận events.
