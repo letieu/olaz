@@ -626,8 +626,12 @@ pub fn parse_github_release_value(
         .and_then(|v| v.as_str())
         .unwrap_or(current_ver);
     let latest_ver = raw_tag.trim().trim_start_matches(['v', 'V']).to_string();
-    let has_update = is_newer_semver(&latest_ver, current_ver);
-
+    let is_prerelease = rel
+        .get("prerelease")
+        .and_then(|v| v.as_bool())
+        .unwrap_or(false)
+        || latest_ver.contains('-');
+    let has_update = !is_prerelease && is_newer_semver(&latest_ver, current_ver);
     let release_title = rel
         .get("name")
         .and_then(|v| v.as_str())
@@ -819,5 +823,39 @@ pub fn notify_os_new_update(latest_version: &str, current_version: &str, release
             .stdout(std::process::Stdio::null())
             .stderr(std::process::Stdio::null())
             .spawn();
+    }
+}
+
+#[cfg(test)]
+mod prerelease_tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn prerelease_beta_never_prompts_stable_users_to_update() {
+        let beta_rel = json!({
+            "tag_name": "v0.1.7-beta",
+            "prerelease": true,
+            "name": "ctdozlite v0.1.7-beta",
+            "body": "Beta notes",
+            "assets": []
+        });
+        let meta = parse_github_release_value(&beta_rel, "0.1.6", "ctdoteam1110/ctdozlite", "windows", "x86_64");
+        assert!(!meta.has_update, "0.1.6 stable users must not be prompted for 0.1.7-beta");
+
+        let beta_tag_only = json!({
+            "tag_name": "v0.1.7-beta",
+            "assets": []
+        });
+        let meta2 = parse_github_release_value(&beta_tag_only, "0.1.6", "ctdoteam1110/ctdozlite", "windows", "x86_64");
+        assert!(!meta2.has_update, "hyphenated prerelease tag must not prompt update even without prerelease bool");
+
+        let stable_017 = json!({
+            "tag_name": "v0.1.7",
+            "prerelease": false,
+            "assets": []
+        });
+        let meta3 = parse_github_release_value(&stable_017, "0.1.7-beta", "ctdoteam1110/ctdozlite", "windows", "x86_64");
+        assert!(meta3.has_update, "stable 0.1.7 must upgrade 0.1.7-beta testers");
     }
 }
