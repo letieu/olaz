@@ -1438,5 +1438,17 @@ window.CTD_CONTRIBUTORS = [
     "status": "active",
     "statusText": "Đã phát hành",
     "source": "GitHub ctdozlite"
+  },
+  {
+    "id": 121,
+    "name": "@amm119",
+    "avatar": "AB",
+    "type": "feat",
+    "tag": "GitHub Issue (#277)",
+    "role": "Issue #277: In ảnh trực tiếp từ trong ứng dụng (v0.1.8-beta)",
+    "detail": "Đề xuất tính năng in ảnh trực tiếp từ trình xem ảnh và khung chat kèm tùy chỉnh khổ giấy, hướng giấy, chế độ màu và xem trước WYSIWYG.",
+    "status": "active",
+    "statusText": "Đã có trong v0.1.8-beta",
+    "source": "GitHub ctdozlite"
   }
 ];

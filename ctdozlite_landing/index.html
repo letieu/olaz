@@ -3,9 +3,9 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>ctdozlite v0.1.7 - Ứng dụng desktop nhẹ (~97 MB RAM), tối ưu cho công việc</title>
-<meta name="description" content="ctdozlite v0.1.7 là ứng dụng desktop client mã nguồn mở viết bằng Rust: tiêu thụ ~97 MB RAM, đồng bộ lịch sử Pure-Rust Sync V2, bảo vệ phiên session_vault, cô lập đa tài khoản SQLite v8 và giao diện Terminal TUI.">
-<meta name="keywords" content="ctdozlite, rust native client, desktop chat client, multi-account, terminal tui, local sqlite, pure-rust sync v2, session_vault, open source rust">
+<title>ctdozlite v0.1.7 / v0.1.8-beta - Ứng dụng desktop nhẹ (~97 MB RAM), tối ưu cho công việc</title>
+<meta name="description" content="ctdozlite là ứng dụng desktop client mã nguồn mở viết bằng Rust: bản ổn định v0.1.7 (~97 MB RAM, Pure-Rust Sync V2, session_vault, SQLite v8) và bản thử nghiệm v0.1.8-beta (gọi video OpenH264 native, RTCP SR/NACK/TWCC, in ảnh trực tiếp).">
+<meta name="keywords" content="ctdozlite, rust native client, desktop chat client, multi-account, terminal tui, local sqlite, pure-rust sync v2, session_vault, openh264, direct print, open source rust">
 <meta name="author" content="CTDOTEAM">
 <meta name="robots" content="index, follow">
 <link rel="canonical" href="https://ctdozlite.ctdo.net/">
@@ -13,8 +13,8 @@
 <!-- Open Graph / Facebook -->
 <meta property="og:type" content="website">
 <meta property="og:url" content="https://ctdozlite.ctdo.net/">
-<meta property="og:title" content="ctdozlite v0.1.7 - Ứng dụng desktop nhẹ (~97 MB RAM), tối ưu cho công việc">
-<meta property="og:description" content="Client desktop mã nguồn mở viết bằng Rust: RAM ~97 MB, Pure-Rust Phone Sync V2, mã hoá phiên session_vault, chạy đa tài khoản SQLite v8 và chế độ Terminal TUI.">
+<meta property="og:title" content="ctdozlite v0.1.7 / v0.1.8-beta - Ứng dụng desktop nhẹ (~97 MB RAM), tối ưu cho công việc">
+<meta property="og:description" content="Client desktop mã nguồn mở viết bằng Rust: RAM ~97 MB, Pure-Rust Phone Sync V2, session_vault, gọi video OpenH264 native & in ảnh trực tiếp (v0.1.8-beta).">
 <meta property="og:image" content="https://ctdozlite.ctdo.net/assets/og-banner.png">
 <meta property="og:image:secure_url" content="https://ctdozlite.ctdo.net/assets/og-banner.png">
 <meta property="og:image:type" content="image/png">
@@ -27,8 +27,8 @@
 <!-- Twitter Card -->
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:url" content="https://ctdozlite.ctdo.net/">
-<meta name="twitter:title" content="ctdozlite v0.1.7 - Ứng dụng desktop nhẹ (~97 MB RAM), tối ưu cho công việc">
-<meta name="twitter:description" content="Client desktop mã nguồn mở viết bằng Rust: RAM ~97 MB, Pure-Rust Phone Sync V2, mã hoá phiên session_vault, chạy đa tài khoản SQLite v8 và chế độ Terminal TUI.">
+<meta name="twitter:title" content="ctdozlite v0.1.7 / v0.1.8-beta - Ứng dụng desktop nhẹ (~97 MB RAM), tối ưu cho công việc">
+<meta name="twitter:description" content="Client desktop mã nguồn mở viết bằng Rust: RAM ~97 MB, Pure-Rust Phone Sync V2, session_vault, gọi video OpenH264 native & in ảnh trực tiếp (v0.1.8-beta).">
 <meta name="twitter:image" content="https://ctdozlite.ctdo.net/assets/og-banner.png">
 
 <!-- Schema.org JSON-LD Structured Data -->
@@ -45,7 +45,7 @@
     "price": "0",
     "priceCurrency": "USD"
   },
-  "description": "Client desktop mã nguồn mở viết bằng Rust gọn nhẹ (~97 MB RAM), đồng bộ Pure-Rust Sync V2, bảo vệ phiên session_vault, cô lập đa tài khoản SQLite v8 và Terminal TUI.",
+  "description": "Client desktop mã nguồn mở viết bằng Rust gọn nhẹ (~97 MB RAM), đồng bộ Pure-Rust Sync V2, bảo vệ phiên session_vault, SQLite v8, gọi video OpenH264 và in ảnh trực tiếp.",
   "softwareVersion": "0.1.7",
   "author": {
     "@type": "Organization",
@@ -1018,6 +1018,73 @@
     text-decoration: underline;
   }
 
+  .channel-switch {
+    display: inline-flex;
+    flex-wrap: wrap;
+    gap: 4px;
+    padding: 4px;
+    margin-top: 22px;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-btn);
+  }
+
+  .channel-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 14px;
+    border: none;
+    border-radius: 6px;
+    background: transparent;
+    color: var(--text-2);
+    font-family: var(--sans);
+    font-size: 13px;
+    font-weight: 500;
+    cursor: pointer;
+    transition: background-color 0.18s var(--ease), color 0.18s var(--ease);
+  }
+
+  .channel-btn:hover { color: var(--text); background: var(--surface-2); }
+
+  .channel-btn.active {
+    background: var(--accent);
+    color: var(--accent-contrast);
+    font-weight: 600;
+  }
+
+  .beta-badge {
+    font-family: var(--mono);
+    font-size: 10px;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    padding: 2px 6px;
+    border-radius: 4px;
+    background: var(--accent-soft);
+    color: var(--accent);
+    border: 1px solid color-mix(in srgb, var(--accent) 40%, transparent);
+  }
+
+  .channel-btn.active .beta-badge {
+    background: color-mix(in srgb, var(--accent-contrast) 18%, transparent);
+    color: var(--accent-contrast);
+    border-color: color-mix(in srgb, var(--accent-contrast) 35%, transparent);
+  }
+
+  .whats-new-panel[hidden] { display: none; }
+
+  .dl-beta-note {
+    margin-top: 16px;
+    padding: 12px 16px;
+    background: var(--accent-soft);
+    border: 1px solid color-mix(in srgb, var(--accent) 40%, var(--border));
+    border-radius: var(--radius-btn);
+    font-size: 13px;
+    color: var(--text);
+  }
+
+  .dl-beta-note[hidden] { display: none; }
+
   /* ---------- download section ---------- */
   .dl-grid {
     margin-top: 36px;
@@ -1292,15 +1359,15 @@
 
   <section class="hero">
     <div class="wrap hero-grid">
-      <div>
-        <div class="eyebrow">v0.1.7 · Dự án mã nguồn mở độc lập (Rust)</div>
+      <div class="reveal">
+        <div class="eyebrow">v0.1.7 Ổn định · Mới: v0.1.8-beta (Gọi Video &amp; In ảnh)</div>
         <h1>Giao tiếp trên máy tính.<br>Nhẹ hơn cho công việc.</h1>
         <p class="lead">
-          ctdozlite là client desktop mã nguồn mở viết bằng Rust (~97 MB RAM), đồng bộ Pure-Rust Phone Sync V2, mã hoá phiên <code>session_vault</code> và cô lập đa tài khoản SQLite v8 cục bộ trên máy của bạn.
+          ctdozlite là client desktop mã nguồn mở viết bằng Rust (~97 MB RAM), đồng bộ Pure-Rust Phone Sync V2, mã hoá phiên <code>session_vault</code>, SQLite v8 và bản thử nghiệm <code>v0.1.8-beta</code> tối ưu gọi video OpenH264 cùng tính năng in ảnh trực tiếp.
         </p>
         <div class="hero-actions">
-          <a class="btn btn-primary" href="#download">Tải xuống v0.1.7</a>
-          <a class="btn btn-ghost" href="#whats-new">Có gì mới</a>
+          <a class="btn btn-primary" href="#download">Tải về v0.1.7</a>
+          <a class="btn btn-ghost" href="#download" data-pick-channel="beta">Thử v0.1.8-beta</a>
           <a class="btn btn-ghost" href="https://github.com/ctdoteam1110/ctdozlite" target="_blank" rel="noreferrer">GitHub</a>
         </div>
       </div>
@@ -1309,7 +1376,7 @@
         <div class="shot-frame">
           <div class="shot-bar">
             <div class="dots" aria-hidden="true"><i></i><i></i><i></i></div>
-            <span class="title">ctdozlite v0.1.7 - Native Rust Client</span>
+            <span class="title">ctdozlite - Native Rust Client</span>
             <span class="badge">Native</span>
           </div>
           <img src="assets/app-real.png" width="2038" height="1398" decoding="async" alt="Cửa sổ ctdozlite đang mở hội thoại Cloud của tôi với danh sách trò chuyện bên trái">
@@ -1317,8 +1384,8 @@
         <div class="stage-caption">
           <span class="chip">~97 MB RAM</span>
           <span class="chip">Pure-Rust Sync V2</span>
-          <span class="chip">session_vault</span>
-          <span class="chip">SQLite v8</span>
+          <span class="chip">OpenH264 Call</span>
+          <span class="chip">In ảnh trực tiếp</span>
         </div>
         <p class="stage-note">Ảnh chụp giao diện thật, thông tin cá nhân đã được làm mờ.</p>
       </div>
@@ -1328,56 +1395,113 @@
   <section class="section" id="whats-new">
     <div class="wrap">
       <div class="reveal">
-        <div class="eyebrow">Phát hành v0.1.7 · 12/12/2026</div>
-        <h2>Có gì mới trong bản cập nhật v0.1.7.</h2>
+        <div class="eyebrow">Phát hành v0.1.8-beta &amp; v0.1.7 · 12/12/2026</div>
+        <h2>Có gì mới trong v0.1.8-beta &amp; v0.1.7.</h2>
         <p class="lead">
-          Tổng hợp các cải tiến lõi về đồng bộ thuần Rust, bảo mật phiên cục bộ, cô lập đa tài khoản, tối ưu RAM ~97 MB và đóng góp từ cộng đồng GitHub.
+          Đợt nâng cấp lớn cho gọi thoại/gọi video bằng OpenH264 native và cửa sổ in ảnh trực tiếp trên <code>v0.1.8-beta</code>, song hành cùng nền tảng ổn định <code>v0.1.7</code> (~97 MB RAM, Pure-Rust Sync V2).
         </p>
-      </div>
-
-      <div class="whats-new-grid">
-        <div class="cell reveal">
-          <div class="cell-kicker">Đồng bộ thuần Rust</div>
-          <h3>Pure-Rust Phone Sync V2</h3>
-          <p>Giải mã &amp; đồng bộ lịch sử điện thoại iOS Sync V2 hoàn toàn bằng Rust (<code>sync_v2_crypto.rs</code>, <code>sync_proto.rs</code>), bỏ phụ thuộc Wasmtime mặc định và tự động chuyển sang Android Sync V1 khi cần.</p>
-          <div class="pr-pills">
-            <a class="pr-pill" href="https://github.com/ctdoteam1110/ctdozlite/pull/274" target="_blank" rel="noreferrer">#274 · @Keinamvy</a>
-          </div>
-        </div>
-
-        <div class="cell reveal">
-          <div class="cell-kicker">Bảo mật &amp; Đa tài khoản</div>
-          <h3><code>session_vault</code> &amp; SQLite v8</h3>
-          <p>Mã hoá tệp phiên cục bộ (Windows DPAPI; macOS/Linux theo máy &amp; người dùng), khóa <code>accounts/&lt;uin&gt;_history.db</code> theo UIN (<code>storage_meta</code>), chuyển JSON danh sách sang summary-only và cô lập cài đặt theo tài khoản.</p>
-          <div class="pr-pills">
-            <a class="pr-pill" href="https://github.com/ctdoteam1110/ctdozlite/blob/main/SESSION_SECURITY.md" target="_blank" rel="noreferrer">SESSION_SECURITY.md</a>
-          </div>
-        </div>
-
-        <div class="cell reveal">
-          <div class="cell-kicker">Hiệu năng &amp; Xem trước</div>
-          <h3>RAM ~97 MB &amp; 40+ định dạng</h3>
-          <p>Nén Working Set (<code>mem_compact.rs</code>), xem trực tiếp PDF (<code>hayro</code>), SVG (<code>resvg</code>), Office/tệp nén/mã nguồn, tự làm mờ mã QR khi hết hạn (180s) tránh quét nhầm và hoàn thiện thẻ OA <code>ZInstant</code>.</p>
-          <div class="pr-pills">
-            <a class="pr-pill" href="#performance">So sánh hiệu năng v0.1.7 &darr;</a>
-          </div>
-        </div>
-
-        <div class="cell reveal">
-          <div class="cell-kicker">Trải nghiệm đa nền tảng</div>
-          <h3>macOS Clipboard, Mute &amp; Thư mục tải</h3>
-          <p>Hỗ trợ dán ảnh <code>Cmd+V</code> &amp; <code>NSImage</code> trên macOS, đồng bộ tắt thông báo 2 chiều theo Zalo PC, lưu tệp đúng <code>download_dir</code>, bản đồ vị trí và tùy chọn kênh cập nhật Beta.</p>
-          <div class="pr-pills">
-            <a class="pr-pill" href="https://github.com/ctdoteam1110/ctdozlite/pull/273" target="_blank" rel="noreferrer">#273 · @NguyenThoaizippro</a>
-            <a class="pr-pill" href="https://github.com/ctdoteam1110/ctdozlite/pull/269" target="_blank" rel="noreferrer">#269</a>
-            <a class="pr-pill" href="https://github.com/ctdoteam1110/ctdozlite/pull/275" target="_blank" rel="noreferrer">#275 · @thanhtrieunguyen</a>
-          </div>
+        <div class="channel-switch" role="tablist" aria-label="Chọn phiên bản xem thay đổi">
+          <button class="channel-btn active" type="button" role="tab" aria-selected="true" data-wn-tab="beta">
+            <span>v0.1.8-beta</span>
+            <span class="beta-badge">Mới · Pre-release</span>
+          </button>
+          <button class="channel-btn" type="button" role="tab" aria-selected="false" data-wn-tab="stable">
+            <span>v0.1.7</span>
+            <span class="beta-badge">Ổn định</span>
+          </button>
         </div>
       </div>
 
-      <div class="whats-new-foot reveal">
-        <span>Cộng thêm từ v0.1.6 / v0.1.7-beta: Nhập sao lưu Zalo Desktop V2, hộp thư Ưu tiên / Khác (#260), System Tray (#247).</span>
-        <a href="https://github.com/ctdoteam1110/ctdozlite/blob/main/CHANGELOG.md#017---2026-12-12" target="_blank" rel="noreferrer">Xem chi tiết Changelog v0.1.7 &rarr;</a>
+      <div class="whats-new-panel" id="wnPanelBeta" role="tabpanel">
+        <div class="whats-new-grid">
+          <div class="cell reveal">
+            <div class="cell-kicker">Gọi video mượt mà</div>
+            <h3>OpenH264 Native &amp; PC &rarr; Điện thoại 24fps</h3>
+            <p>Giải mã video nhận và local preview bằng OpenH264 native (hỗ trợ video dọc 1080p, bỏ <code>ffmpeg</code> chiều nhận). Chiều gửi nâng lên <code>640&times;480 @ 24fps</code> với hàng đợi <code>OutboundVideoQueue</code> strict FIFO theo GOP và <code>REMB 2.5 Mbps</code>.</p>
+            <div class="pr-pills">
+              <span class="pr-pill">v0.1.8-beta · Pre-release</span>
+            </div>
+          </div>
+
+          <div class="cell reveal">
+            <div class="cell-kicker">Âm thanh &amp; Đường truyền</div>
+            <h3>Hết trễ tiếng &amp; cảnh báo đường truyền</h3>
+            <p>Bổ sung Audio RTCP <code>SR + SDES</code> mỗi 1 giây, jitter RFC 3550, RTP TWCC extension (ID 5) &amp; feedback 200ms, Opus in-band FEC và bộ đệm phát lại NACK cho cả Audio (128 gói) lẫn Video (256 gói).</p>
+            <div class="pr-pills">
+              <span class="pr-pill">RTCP SR · NACK · TWCC</span>
+            </div>
+          </div>
+
+          <div class="cell reveal">
+            <div class="cell-kicker">Tiện ích công việc</div>
+            <h3>In ảnh trực tiếp ngay trong ứng dụng</h3>
+            <p>Cửa sổ in ảnh native riêng (<code>Ctrl+P</code> / nút In / chuột phải): xem trước WYSIWYG, xoay/lật, ước tính DPI, 8 khổ giấy (A4&ndash;13&times;18), 3 chế độ màu, xếp 1/2/4/9 ảnh/trang, xuất PNG và in qua Win32 GDI / CUPS.</p>
+            <div class="pr-pills">
+              <a class="pr-pill" href="https://github.com/ctdoteam1110/ctdozlite/issues/277" target="_blank" rel="noreferrer">#277 · @amm119</a>
+            </div>
+          </div>
+
+          <div class="cell reveal">
+            <div class="cell-kicker">Đồng bộ &amp; Bảo mật</div>
+            <h3>Album ảnh, QR Failover &amp; Production Log</h3>
+            <p>Bảo toàn <code>media_group</code> / <code>media_size</code> khi đồng bộ &amp; hydrate SQLite, popover Trung tâm đồng bộ ở thanh bên, failover máy chủ đăng nhập QR + che <code>computer_name</code>, ẩn log <code>[call]</code> khi chạy Production và siết HTTP REST/MCP.</p>
+            <div class="pr-pills">
+              <a class="pr-pill" href="#download" data-pick-channel="beta">Tải thử v0.1.8-beta &darr;</a>
+            </div>
+          </div>
+        </div>
+
+        <div class="whats-new-foot reveal">
+          <span>Bản thử nghiệm không tự nhắc cập nhật cho người dùng v0.1.7 ổn định.</span>
+          <a href="https://github.com/ctdoteam1110/ctdozlite/blob/main/CHANGELOG.md#018-beta---2026-12-12" target="_blank" rel="noreferrer">Xem chi tiết Changelog v0.1.8-beta &rarr;</a>
+        </div>
+      </div>
+
+      <div class="whats-new-panel" id="wnPanelStable" role="tabpanel" hidden>
+        <div class="whats-new-grid">
+          <div class="cell reveal">
+            <div class="cell-kicker">Đồng bộ thuần Rust</div>
+            <h3>Pure-Rust Phone Sync V2</h3>
+            <p>Giải mã &amp; đồng bộ lịch sử điện thoại iOS Sync V2 hoàn toàn bằng Rust (<code>sync_v2_crypto.rs</code>, <code>sync_proto.rs</code>), bỏ phụ thuộc Wasmtime mặc định và tự động chuyển sang Android Sync V1 khi cần.</p>
+            <div class="pr-pills">
+              <a class="pr-pill" href="https://github.com/ctdoteam1110/ctdozlite/pull/274" target="_blank" rel="noreferrer">#274 · @Keinamvy</a>
+            </div>
+          </div>
+
+          <div class="cell reveal">
+            <div class="cell-kicker">Bảo mật &amp; Đa tài khoản</div>
+            <h3><code>session_vault</code> &amp; SQLite v8</h3>
+            <p>Mã hoá tệp phiên cục bộ (Windows DPAPI; macOS/Linux theo máy &amp; người dùng), khóa <code>accounts/&lt;uin&gt;_history.db</code> theo UIN (<code>storage_meta</code>), chuyển JSON danh sách sang summary-only và cô lập cài đặt theo tài khoản.</p>
+            <div class="pr-pills">
+              <a class="pr-pill" href="https://github.com/ctdoteam1110/ctdozlite/blob/main/SESSION_SECURITY.md" target="_blank" rel="noreferrer">SESSION_SECURITY.md</a>
+            </div>
+          </div>
+
+          <div class="cell reveal">
+            <div class="cell-kicker">Hiệu năng &amp; Xem trước</div>
+            <h3>RAM ~97 MB &amp; 40+ định dạng</h3>
+            <p>Nén Working Set (<code>mem_compact.rs</code>), xem trực tiếp PDF (<code>hayro</code>), SVG (<code>resvg</code>), Office/tệp nén/mã nguồn, tự làm mờ mã QR khi hết hạn (180s) tránh quét nhầm và hoàn thiện thẻ OA <code>ZInstant</code>.</p>
+            <div class="pr-pills">
+              <a class="pr-pill" href="#performance">So sánh hiệu năng v0.1.7 &darr;</a>
+            </div>
+          </div>
+
+          <div class="cell reveal">
+            <div class="cell-kicker">Trải nghiệm đa nền tảng</div>
+            <h3>macOS Clipboard, Mute &amp; Thư mục tải</h3>
+            <p>Hỗ trợ dán ảnh <code>Cmd+V</code> &amp; <code>NSImage</code> trên macOS, đồng bộ tắt thông báo 2 chiều theo Zalo PC, lưu tệp đúng <code>download_dir</code>, bản đồ vị trí và tùy chọn kênh cập nhật Beta.</p>
+            <div class="pr-pills">
+              <a class="pr-pill" href="https://github.com/ctdoteam1110/ctdozlite/pull/273" target="_blank" rel="noreferrer">#273 · @NguyenThoaizippro</a>
+              <a class="pr-pill" href="https://github.com/ctdoteam1110/ctdozlite/pull/269" target="_blank" rel="noreferrer">#269</a>
+              <a class="pr-pill" href="https://github.com/ctdoteam1110/ctdozlite/pull/275" target="_blank" rel="noreferrer">#275 · @thanhtrieunguyen</a>
+            </div>
+          </div>
+        </div>
+
+        <div class="whats-new-foot reveal">
+          <span>Cộng thêm từ v0.1.6 / v0.1.7-beta: Nhập sao lưu Zalo Desktop V2, hộp thư Ưu tiên / Khác (#260), System Tray (#247).</span>
+          <a href="https://github.com/ctdoteam1110/ctdozlite/blob/main/CHANGELOG.md#017---2026-12-12" target="_blank" rel="noreferrer">Xem chi tiết Changelog v0.1.7 &rarr;</a>
+        </div>
       </div>
     </div>
   </section>
@@ -1663,7 +1787,7 @@
           ctdozlite được phát triển bằng Rust 2021 và công khai trên GitHub. Bạn có thể đọc toàn bộ phần xử lý giao thức, mã hoá <code>session_vault</code>, đồng bộ Pure-Rust và lưu trữ SQLite.
         </p>
         <div class="fact-list">
-          <div class="fact"><i></i><span>80 tệp Rust (~132.800+ dòng mã) kèm 33 bộ integration test.</span></div>
+          <div class="fact"><i></i><span>81 tệp Rust (~138.600+ dòng mã) kèm 2 crate native-video và 40 bộ integration &amp; regression test.</span></div>
           <div class="fact"><i></i><span>Không có lớp runtime web đóng gói bên trong.</span></div>
           <div class="fact"><i></i><span>Phân phối kép MIT / Apache-2.0, kiểm chứng tự động qua CI.</span></div>
         </div>
@@ -1672,8 +1796,11 @@
 
       <div class="repo reveal">
         <div><span class="dir">ctdozlite/</span></div>
-        <div>&nbsp;&nbsp;<span class="dir">src/</span> <span class="cm">132,800+ lines across 80 Rust files</span></div>
+        <div>&nbsp;&nbsp;<span class="dir">crates/</span> <span class="cm">native-video-codec (OpenH264) &amp; native-video-ingress</span></div>
+        <div>&nbsp;&nbsp;<span class="dir">src/</span> <span class="cm">138,600+ lines across 81 Rust files</span></div>
         <div>&nbsp;&nbsp;&nbsp;&nbsp;<span class="file">chat.rs</span> <span class="cm">threads, messages, mute sync, albums</span></div>
+        <div>&nbsp;&nbsp;&nbsp;&nbsp;<span class="file">media.rs</span> <span class="cm">OpenH264 RX, RTCP SR/NACK/TWCC, low-latency TX</span></div>
+        <div>&nbsp;&nbsp;&nbsp;&nbsp;<span class="file">image_print.rs</span> <span class="cm">native direct image print (GDI / CUPS)</span></div>
         <div>&nbsp;&nbsp;&nbsp;&nbsp;<span class="file">sync_v2_crypto.rs</span> <span class="cm">Pure-Rust Sync V2 X25519 / AES-GCM</span></div>
         <div>&nbsp;&nbsp;&nbsp;&nbsp;<span class="file">sync_proto.rs</span> <span class="cm">Protobuf &amp; sync state machine</span></div>
         <div>&nbsp;&nbsp;&nbsp;&nbsp;<span class="file">session_vault.rs</span> <span class="cm">DPAPI / AEAD local session vault</span></div>
@@ -1683,7 +1810,7 @@
         <div>&nbsp;&nbsp;&nbsp;&nbsp;<span class="file">api_mcp.rs</span> <span class="cm">REST API &amp; MCP Server</span></div>
         <div>&nbsp;&nbsp;&nbsp;&nbsp;<span class="file">gui.rs</span> <span class="cm">native egui shell + 13 modules</span></div>
         <div>&nbsp;&nbsp;&nbsp;&nbsp;<span class="file">tui.rs</span> <span class="cm">ratatui terminal UI + LLM Agent</span></div>
-        <div>&nbsp;&nbsp;<span class="dir">tests/</span> <span class="cm">33 integration &amp; regression test suites</span></div>
+        <div>&nbsp;&nbsp;<span class="dir">tests/</span> <span class="cm">40 integration &amp; regression test suites</span></div>
         <div>&nbsp;&nbsp;<span class="dir">docs/</span> <span class="cm">architecture, guides &amp; engineering standards</span></div>
         <div>&nbsp;&nbsp;<span class="file">Cargo.toml</span></div>
       </div>
@@ -1693,11 +1820,23 @@
   <section class="section" id="download">
     <div class="wrap">
       <div class="reveal">
-        <div class="eyebrow">Tải xuống · v0.1.7</div>
+        <div class="eyebrow" id="dlEyebrow">Tải xuống · v0.1.7 (Ổn định)</div>
         <h2>Cài đặt trực tiếp cho máy của bạn.</h2>
         <p class="lead">
-          Chọn đúng gói dựng sẵn cho Windows, macOS hoặc Linux. Tất cả bản dựng đều được biên dịch tự động qua GitHub Actions kèm kiểm tra toàn vẹn SHA-256.
+          Chọn đúng gói dựng sẵn cho Windows, macOS hoặc Linux, hoặc chuyển sang kênh Beta để trải nghiệm sớm <code>v0.1.8-beta</code>. Tất cả bản dựng đều được biên dịch qua GitHub Actions kèm SHA-256.
         </p>
+        <div class="channel-switch" role="tablist" aria-label="Chọn kênh phát hành tải về">
+          <button class="channel-btn active" type="button" role="tab" aria-selected="true" data-dl-channel="stable">
+            <span>Ổn định · v0.1.7</span>
+          </button>
+          <button class="channel-btn" type="button" role="tab" aria-selected="false" data-dl-channel="beta">
+            <span>Thử nghiệm · v0.1.8-beta</span>
+            <span class="beta-badge">Beta</span>
+          </button>
+        </div>
+        <div class="dl-beta-note" id="dlBetaNote" hidden>
+          <strong>Đang chọn bản thử nghiệm v0.1.8-beta (Pre-release):</strong> bao gồm nâng cấp lớn cho gọi thoại/gọi video OpenH264 native + RTCP SR/NACK/TWCC và in ảnh trực tiếp (#277). Bản ổn định chính thức hiện tại vẫn là <strong>v0.1.7</strong>.
+        </div>
       </div>
 
       <div class="dl-grid reveal">
@@ -1708,10 +1847,10 @@
             <span class="dl-arch">x86_64</span>
           </div>
           <p class="dl-desc">Trình cài đặt chuẩn hoặc bản Portable chạy trực tiếp không cần cài đặt cho Windows 10/11.</p>
-          <a class="btn btn-primary dl-main-btn" href="https://github.com/ctdoteam1110/ctdozlite/releases/download/v0.1.7/ctdozlite-0.1.7-setup-windows-x86_64.exe" target="_blank" rel="noreferrer">Tải bộ cài (.exe)</a>
+          <a class="btn btn-primary dl-main-btn" data-asset-key="win_setup" href="https://github.com/ctdoteam1110/ctdozlite/releases/download/v0.1.7/ctdozlite-0.1.7-setup-windows-x86_64.exe" target="_blank" rel="noreferrer">Tải bộ cài (.exe)</a>
           <div class="dl-alts">
-            <a class="dl-alt" href="https://github.com/ctdoteam1110/ctdozlite/releases/download/v0.1.7/ctdozlite-0.1.7-portable-windows-x86_64.exe" target="_blank" rel="noreferrer">Portable .exe</a>
-            <a class="dl-alt" href="https://github.com/ctdoteam1110/ctdozlite/releases/download/v0.1.7/ctdozlite-0.1.7-portable-windows-x86_64.zip" target="_blank" rel="noreferrer">Portable .zip</a>
+            <a class="dl-alt" data-asset-key="win_portable_exe" href="https://github.com/ctdoteam1110/ctdozlite/releases/download/v0.1.7/ctdozlite-0.1.7-portable-windows-x86_64.exe" target="_blank" rel="noreferrer">Portable .exe</a>
+            <a class="dl-alt" data-asset-key="win_portable_zip" href="https://github.com/ctdoteam1110/ctdozlite/releases/download/v0.1.7/ctdozlite-0.1.7-portable-windows-x86_64.zip" target="_blank" rel="noreferrer">Portable .zip</a>
           </div>
         </div>
 
@@ -1722,10 +1861,10 @@
             <span class="dl-arch">arm64 · x86_64</span>
           </div>
           <p class="dl-desc">Gói ảnh đĩa .dmg cho Apple Silicon (M1–M4), Mac Intel và bản Universal hợp nhất.</p>
-          <a class="btn btn-primary dl-main-btn" href="https://github.com/ctdoteam1110/ctdozlite/releases/download/v0.1.7/ctdozlite-0.1.7-macos-arm64.dmg" target="_blank" rel="noreferrer">Apple Silicon (.dmg)</a>
+          <a class="btn btn-primary dl-main-btn" data-asset-key="mac_arm64" href="https://github.com/ctdoteam1110/ctdozlite/releases/download/v0.1.7/ctdozlite-0.1.7-macos-arm64.dmg" target="_blank" rel="noreferrer">Apple Silicon (.dmg)</a>
           <div class="dl-alts">
-            <a class="dl-alt" href="https://github.com/ctdoteam1110/ctdozlite/releases/download/v0.1.7/ctdozlite-0.1.7-macos-x86_64.dmg" target="_blank" rel="noreferrer">Intel x86_64 .dmg</a>
-            <a class="dl-alt" href="https://github.com/ctdoteam1110/ctdozlite/releases/download/v0.1.7/ctdozlite-0.1.7-macos.dmg" target="_blank" rel="noreferrer">Universal .dmg</a>
+            <a class="dl-alt" data-asset-key="mac_x64" href="https://github.com/ctdoteam1110/ctdozlite/releases/download/v0.1.7/ctdozlite-0.1.7-macos-x86_64.dmg" target="_blank" rel="noreferrer">Intel x86_64 .dmg</a>
+            <a class="dl-alt" data-asset-key="mac_universal" href="https://github.com/ctdoteam1110/ctdozlite/releases/download/v0.1.7/ctdozlite-0.1.7-macos.dmg" target="_blank" rel="noreferrer">Universal .dmg</a>
           </div>
         </div>
 
@@ -1736,21 +1875,22 @@
             <span class="dl-arch">x86_64</span>
           </div>
           <p class="dl-desc">Đóng gói đa định dạng cho Ubuntu, Debian, Fedora, Arch và hệ thống glibc 2.31 cũ hơn.</p>
-          <a class="btn btn-primary dl-main-btn" href="https://github.com/ctdoteam1110/ctdozlite/releases/download/v0.1.7/ctdozlite-0.1.7-x86_64.AppImage" target="_blank" rel="noreferrer">AppImage (Universal)</a>
+          <a class="btn btn-primary dl-main-btn" data-asset-key="lin_appimage" href="https://github.com/ctdoteam1110/ctdozlite/releases/download/v0.1.7/ctdozlite-0.1.7-x86_64.AppImage" target="_blank" rel="noreferrer">AppImage (Universal)</a>
           <div class="dl-alts">
-            <a class="dl-alt" href="https://github.com/ctdoteam1110/ctdozlite/releases/download/v0.1.7/ctdozlite_0.1.7_amd64.deb" target="_blank" rel="noreferrer">.deb</a>
-            <a class="dl-alt" href="https://github.com/ctdoteam1110/ctdozlite/releases/download/v0.1.7/ctdozlite-0.1.7-1.x86_64.rpm" target="_blank" rel="noreferrer">.rpm</a>
-            <a class="dl-alt" href="https://github.com/ctdoteam1110/ctdozlite/releases/download/v0.1.7/ctdozlite-0.1.7-linux-x86_64.tar.gz" target="_blank" rel="noreferrer">.tar.gz</a>
-            <a class="dl-alt" href="https://github.com/ctdoteam1110/ctdozlite/releases/download/v0.1.7/ctdozlite_0.1.7_legacy_glibc2.31_amd64.deb" target="_blank" rel="noreferrer">Legacy .deb</a>
-            <a class="dl-alt" href="https://github.com/ctdoteam1110/ctdozlite/releases/download/v0.1.7/ctdozlite-0.1.7-linux-x86_64-legacy-glibc2.31.tar.gz" target="_blank" rel="noreferrer">Legacy .tar.gz</a>
+            <a class="dl-alt" data-asset-key="lin_deb" href="https://github.com/ctdoteam1110/ctdozlite/releases/download/v0.1.7/ctdozlite_0.1.7_amd64.deb" target="_blank" rel="noreferrer">.deb</a>
+            <a class="dl-alt" data-asset-key="lin_rpm" href="https://github.com/ctdoteam1110/ctdozlite/releases/download/v0.1.7/ctdozlite-0.1.7-1.x86_64.rpm" target="_blank" rel="noreferrer">.rpm</a>
+            <a class="dl-alt" data-asset-key="lin_tar" href="https://github.com/ctdoteam1110/ctdozlite/releases/download/v0.1.7/ctdozlite-0.1.7-linux-x86_64.tar.gz" target="_blank" rel="noreferrer">.tar.gz</a>
+            <a class="dl-alt" data-asset-key="lin_legacy_deb" href="https://github.com/ctdoteam1110/ctdozlite/releases/download/v0.1.7/ctdozlite_0.1.7_legacy_glibc2.31_amd64.deb" target="_blank" rel="noreferrer">Legacy .deb</a>
+            <a class="dl-alt" data-asset-key="lin_legacy_tar" href="https://github.com/ctdoteam1110/ctdozlite/releases/download/v0.1.7/ctdozlite-0.1.7-linux-x86_64-legacy-glibc2.31.tar.gz" target="_blank" rel="noreferrer">Legacy .tar.gz</a>
           </div>
         </div>
       </div>
 
       <div class="dl-verify-bar reveal">
-        <span>Khuyến nghị đối chiếu mã băm SHA-256 trước khi cài đặt. Kênh Beta/Pre-release có thể bật trong <strong>Cài đặt &rarr; Thông tin</strong>.</span>
+        <span>Khuyến nghị đối chiếu mã băm SHA-256 trước khi cài đặt. Kênh Beta/Pre-release có thể bật trong <strong>Cài đặt &rarr; Cập nhật</strong>.</span>
         <div class="dl-verify-links">
-          <a href="https://github.com/ctdoteam1110/ctdozlite/releases/download/v0.1.7/SHA256SUMS.txt" target="_blank" rel="noreferrer">SHA256SUMS.txt</a>
+          <a data-asset-key="sha256" href="https://github.com/ctdoteam1110/ctdozlite/releases/download/v0.1.7/SHA256SUMS.txt" target="_blank" rel="noreferrer">SHA256SUMS.txt</a>
+          <a data-asset-key="release_tag" href="https://github.com/ctdoteam1110/ctdozlite/releases/tag/v0.1.7" target="_blank" rel="noreferrer">Ghi chú phát hành</a>
           <a href="https://github.com/ctdoteam1110/ctdozlite/releases" target="_blank" rel="noreferrer">Tất cả bản phát hành</a>
         </div>
       </div>
@@ -1761,9 +1901,10 @@
     <div class="wrap">
       <div class="cta-box reveal">
         <h2>Sẵn sàng thử một cách nhẹ hơn?</h2>
-        <p>Tải bản dựng sẵn v0.1.7 hoặc clone dự án, build bằng Cargo và đăng nhập bằng mã QR.</p>
+        <p>Tải bản ổn định v0.1.7, trải nghiệm sớm v0.1.8-beta hoặc clone dự án, build bằng Cargo và đăng nhập bằng mã QR.</p>
         <div class="cta-actions">
-          <a class="btn btn-primary" href="https://github.com/ctdoteam1110/ctdozlite/releases/tag/v0.1.7" target="_blank" rel="noreferrer">Xem bản phát hành v0.1.7</a>
+          <a class="btn btn-primary" href="https://github.com/ctdoteam1110/ctdozlite/releases/tag/v0.1.7" target="_blank" rel="noreferrer">Bản ổn định v0.1.7</a>
+          <a class="btn btn-ghost" href="https://github.com/ctdoteam1110/ctdozlite/releases/tag/v0.1.8-beta" target="_blank" rel="noreferrer">Thử nghiệm v0.1.8-beta</a>
           <a class="btn btn-ghost" href="https://github.com/ctdoteam1110/ctdozlite/blob/main/docs/CAI_DAT.md" target="_blank" rel="noreferrer">Đọc hướng dẫn cài đặt</a>
         </div>
         <div class="cta-meta">cargo run --release -- --gui</div>
@@ -1788,7 +1929,7 @@
       </div>
       <div class="foot-col">
         <h4>Dự án</h4>
-        <a href="#whats-new">Có gì mới v0.1.7</a>
+        <a href="#whats-new">Có gì mới v0.1.7 / v0.1.8-beta</a>
         <a href="#performance">Hiệu năng</a>
         <a href="#accounts">Đa tài khoản</a>
         <a href="#terminal">Terminal</a>
@@ -1905,6 +2046,89 @@
     const card = document.querySelector('.dl-card[data-os="' + targetOs + '"]');
     if (card) card.classList.add('recommended');
   })();
+
+  const RELEASES = {
+    stable: {
+      eyebrow: 'Tải xuống · v0.1.7 (Ổn định)',
+      base: 'https://github.com/ctdoteam1110/ctdozlite/releases/download/v0.1.7/',
+      releaseTag: 'https://github.com/ctdoteam1110/ctdozlite/releases/tag/v0.1.7',
+      files: {
+        win_setup: 'ctdozlite-0.1.7-setup-windows-x86_64.exe',
+        win_portable_exe: 'ctdozlite-0.1.7-portable-windows-x86_64.exe',
+        win_portable_zip: 'ctdozlite-0.1.7-portable-windows-x86_64.zip',
+        mac_arm64: 'ctdozlite-0.1.7-macos-arm64.dmg',
+        mac_x64: 'ctdozlite-0.1.7-macos-x86_64.dmg',
+        mac_universal: 'ctdozlite-0.1.7-macos.dmg',
+        lin_appimage: 'ctdozlite-0.1.7-x86_64.AppImage',
+        lin_deb: 'ctdozlite_0.1.7_amd64.deb',
+        lin_rpm: 'ctdozlite-0.1.7-1.x86_64.rpm',
+        lin_tar: 'ctdozlite-0.1.7-linux-x86_64.tar.gz',
+        lin_legacy_deb: 'ctdozlite_0.1.7_legacy_glibc2.31_amd64.deb',
+        lin_legacy_tar: 'ctdozlite-0.1.7-linux-x86_64-legacy-glibc2.31.tar.gz',
+        sha256: 'SHA256SUMS.txt'
+      }
+    },
+    beta: {
+      eyebrow: 'Tải xuống · v0.1.8-beta (Thử nghiệm)',
+      base: 'https://github.com/ctdoteam1110/ctdozlite/releases/download/v0.1.8-beta/',
+      releaseTag: 'https://github.com/ctdoteam1110/ctdozlite/releases/tag/v0.1.8-beta',
+      files: {
+        win_setup: 'ctdozlite-0.1.8-beta-setup-windows-x86_64.exe',
+        win_portable_exe: 'ctdozlite-0.1.8-beta-portable-windows-x86_64.exe',
+        win_portable_zip: 'ctdozlite-0.1.8-beta-portable-windows-x86_64.zip',
+        mac_arm64: 'ctdozlite-0.1.8-beta-macos-arm64.dmg',
+        mac_x64: 'ctdozlite-0.1.8-beta-macos-x86_64.dmg',
+        mac_universal: 'ctdozlite-0.1.8-beta-macos.dmg',
+        lin_appimage: 'ctdozlite-0.1.8-beta-x86_64.AppImage',
+        lin_deb: 'ctdozlite_0.1.8-beta_amd64.deb',
+        lin_rpm: 'ctdozlite-0.1.8-beta-1.x86_64.rpm',
+        lin_tar: 'ctdozlite-0.1.8-beta-linux-x86_64.tar.gz',
+        lin_legacy_deb: 'ctdozlite_0.1.8-beta_legacy_glibc2.31_amd64.deb',
+        lin_legacy_tar: 'ctdozlite-0.1.8-beta-linux-x86_64-legacy-glibc2.31.tar.gz',
+        sha256: 'SHA256SUMS.txt'
+      }
+    }
+  };
+
+  function setDownloadChannel(ch) {
+    const cfg = RELEASES[ch] || RELEASES.stable;
+    const eyebrow = document.getElementById('dlEyebrow');
+    const betaNote = document.getElementById('dlBetaNote');
+    if (eyebrow) eyebrow.textContent = cfg.eyebrow;
+    if (betaNote) betaNote.hidden = ch !== 'beta';
+    document.querySelectorAll('[data-dl-channel]').forEach((btn) => {
+      const on = btn.dataset.dlChannel === ch;
+      btn.classList.toggle('active', on);
+      btn.setAttribute('aria-selected', String(on));
+    });
+    document.querySelectorAll('[data-asset-key]').forEach((el) => {
+      const k = el.dataset.assetKey;
+      if (k === 'release_tag') el.href = cfg.releaseTag;
+      else if (cfg.files[k]) el.href = cfg.base + cfg.files[k];
+    });
+  }
+
+  function setWhatsNewTab(tab) {
+    const betaPanel = document.getElementById('wnPanelBeta');
+    const stablePanel = document.getElementById('wnPanelStable');
+    if (betaPanel) betaPanel.hidden = tab !== 'beta';
+    if (stablePanel) stablePanel.hidden = tab !== 'stable';
+    document.querySelectorAll('[data-wn-tab]').forEach((btn) => {
+      const on = btn.dataset.wnTab === tab;
+      btn.classList.toggle('active', on);
+      btn.setAttribute('aria-selected', String(on));
+    });
+  }
+
+  document.querySelectorAll('[data-dl-channel]').forEach((btn) => {
+    btn.addEventListener('click', () => setDownloadChannel(btn.dataset.dlChannel));
+  });
+  document.querySelectorAll('[data-wn-tab]').forEach((btn) => {
+    btn.addEventListener('click', () => setWhatsNewTab(btn.dataset.wnTab));
+  });
+  document.querySelectorAll('[data-pick-channel]').forEach((el) => {
+    el.addEventListener('click', () => setDownloadChannel(el.dataset.pickChannel));
+  });
 </script>
 
 </body>
