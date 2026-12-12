@@ -508,15 +508,15 @@
     </div>
 
     <div class="notice">
-      <h3>Phát hiện quan trọng: tài liệu macOS đang sai</h3>
+      <h3>Cập nhật v0.1.7: các lỗi P0 nền tảng dưới đây đã được xử lý</h3>
       <p>
-        Workflow <code>.github/workflows/ci-release.yml</code> chỉ build trên <code>macos-latest</code> (ARM64) và không set target <code>x86_64-apple-darwin</code>.
-        Nhưng README dòng 181 ghi "macOS (Apple Silicon &amp; Intel)" và trang chủ cũng quảng cáo "Apple Silicon &amp; Intel DMG".
-        Người dùng máy Intel đã báo không mở được. Đây là lỗi tài liệu nghiêm trọng hơn cả lỗi code, vì nó khiến người dùng tải nhầm bản.
+        Từ <code>v0.1.3</code> đến <code>v0.1.7</code>, dự án đã hoàn thiện bản dựng <code>macOS</code> đầy đủ (Apple Silicon, Intel <code>x86_64</code> &amp; Universal <code>.dmg</code>),
+        Pure-Rust Phone Sync V2 (<code>#274</code>), thoát tiến trình sạch trên Windows, cô lập đa tài khoản SQLite v8 và mã hoá <code>session_vault</code>.
+        Danh sách lưu trữ phía dưới giữ lại lịch sử đối chiếu ban đầu; theo dõi trạng thái mới nhất trong mục <strong>GitHub Issues &amp; Pull Requests</strong> hoặc tại <a href="https://github.com/ctdoteam1110/ctdozlite/blob/main/docs/DA_BIET.md" target="_blank" rel="noreferrer">docs/DA_BIET.md</a>.
       </p>
     </div>
 
-    <div class="section-title">Danh sách vấn đề</div>
+    <div class="section-title">Lưu trữ đối chiếu ban đầu</div>
     <div id="issueList"></div>
 
     <!-- PHẦN RIÊNG: ĐÓNG GÓP TỪ GITHUB ISSUES & PULL REQUESTS -->
@@ -526,11 +526,11 @@
           <svg width="20" height="20" viewBox="0 0 16 16" fill="currentColor" style="vertical-align: middle; margin-right: 8px;">
             <path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/>
           </svg>
-          Đóng góp từ GitHub Issues & Pull Requests
+          Đóng góp từ GitHub Issues &amp; Pull Requests
         </div>
         <p style="font-size: 0.9rem; color: var(--text-2); margin-top: 4px; line-height: 1.5;">
-          Toàn bộ thảo luận kỹ thuật, báo cáo lỗi và đóng góp mã nguồn chính thức được đồng bộ trực tiếp từ repository 
-          <a href="https://github.com/ctdoteam1110/ctdozlite" target="_blank" rel="noreferrer" style="color:var(--accent); text-decoration: underline;">ctdoteam1110/ctdozlite</a> qua <code>gh CLI</code>.
+          Dữ liệu tổng hợp công khai từ repository
+          <a href="https://github.com/ctdoteam1110/ctdozlite" target="_blank" rel="noreferrer" style="color:var(--accent); text-decoration: underline;">ctdoteam1110/ctdozlite</a> (cập nhật v0.1.7). Yêu cầu chỉnh sửa/ẩn tên xem tại <a href="privacy.html#contributors-rights" style="color:var(--accent); text-decoration: underline;">Quyền riêng tư</a>.
         </p>
       </div>
       <div>
@@ -542,27 +542,27 @@
 
     <!-- Stat boxes for GitHub -->
     <div class="stat-row" style="margin: 20px 0 28px;">
-      <div class="stat" style="border-top-color: var(--accent);"><div class="stat-num" id="ghTotalIssues">29</div>
+      <div class="stat" style="border-top-color: var(--accent);"><div class="stat-num" id="ghTotalIssues">0</div>
         <div class="stat-label">Tổng Issues</div>
       </div>
-      <div class="stat" style="border-top-color: #3fb950;"><div class="stat-num" id="ghOpenIssues">27</div>
+      <div class="stat" style="border-top-color: #3fb950;"><div class="stat-num" id="ghOpenIssues">0</div>
         <div class="stat-label">Issues Đang Mở</div>
       </div>
-      <div class="stat" style="border-top-color: #61afef;"><div class="stat-num" id="ghTotalPrs">20</div>
+      <div class="stat" style="border-top-color: #61afef;"><div class="stat-num" id="ghTotalPrs">0</div>
         <div class="stat-label">Pull Requests</div>
       </div>
-      <div class="stat" style="border-top-color: #e5c07b;"><div class="stat-num" id="ghContributors">17</div>
+      <div class="stat" style="border-top-color: #e5c07b;"><div class="stat-num" id="ghContributors">0</div>
         <div class="stat-label">Contributors GitHub</div>
       </div>
     </div>
 
     <!-- Filter tabs for GitHub -->
     <div class="gh-filter-bar">
-      <button class="gh-btn active" id="ghTabAll" type="button" onclick="filterGh('all')">Tất cả (49)</button>
-      <button class="gh-btn" id="ghTabIssues" type="button" onclick="filterGh('issues')">Chỉ Issues (29)</button>
-      <button class="gh-btn" id="ghTabPrs" type="button" onclick="filterGh('prs')">Chỉ Pull Requests (20)</button>
+      <button class="gh-btn active" id="ghTabAll" type="button" onclick="filterGh('all')">Tất cả</button>
+      <button class="gh-btn" id="ghTabIssues" type="button" onclick="filterGh('issues')">Chỉ Issues</button>
+      <button class="gh-btn" id="ghTabPrs" type="button" onclick="filterGh('prs')">Chỉ Pull Requests</button>
       <button class="gh-btn" id="ghTabBug" type="button" onclick="filterGh('bugs')">Báo lỗi</button>
-      <button class="gh-btn" id="ghTabFeat" type="button" onclick="filterGh('feats')">Tính năng & Kiến trúc</button>
+      <button class="gh-btn" id="ghTabFeat" type="button" onclick="filterGh('feats')">Tính năng &amp; Kiến trúc</button>
     </div>
 
     <div id="ghList"></div>
@@ -676,9 +676,30 @@
   });
 
   // GITHUB ISSUES & PRS RENDERER
-  const GH_DATA = window.CTD_GITHUB || { issues: [], prs: [] };
+  const GH_DATA = window.CTD_GITHUB_ISSUES || window.CTD_GITHUB || { issues: [], prs: [] };
   const ghList = document.getElementById('ghList');
   let currentGhFilter = 'all';
+
+  (function populateGhStats() {
+    const ghIssues = Array.isArray(GH_DATA.issues) ? GH_DATA.issues : [];
+    const ghPrs = Array.isArray(GH_DATA.prs) ? GH_DATA.prs : [];
+    const openCount = ghIssues.filter(function (i) { return i.state === 'OPEN'; }).length;
+    const logins = new Set();
+    ghIssues.concat(ghPrs).forEach(function (item) {
+      if (item.author && item.author.login) logins.add(item.author.login);
+    });
+    const setTxt = function (id, val) {
+      const node = document.getElementById(id);
+      if (node) node.textContent = String(val);
+    };
+    setTxt('ghTotalIssues', ghIssues.length);
+    setTxt('ghOpenIssues', openCount);
+    setTxt('ghTotalPrs', ghPrs.length);
+    setTxt('ghContributors', logins.size);
+    setTxt('ghTabAll', 'Tất cả (' + (ghIssues.length + ghPrs.length) + ')');
+    setTxt('ghTabIssues', 'Chỉ Issues (' + ghIssues.length + ')');
+    setTxt('ghTabPrs', 'Chỉ Pull Requests (' + ghPrs.length + ')');
+  })();
 
   window.filterGh = function(type) {
     currentGhFilter = type;
@@ -746,9 +767,15 @@
       card.appendChild(head);
 
       var meta = el('div', 'gh-meta');
-      meta.innerHTML = '<span>Tác giả: <strong>@' + item.author.login + '</strong>' + (item.author.name && item.author.name !== item.author.login ? ' (' + item.author.name + ')' : '') + '</span>' +
-                       '<span>•</span>' +
-                       '<span>Ngày tạo: ' + new Date(item.createdAt).toLocaleDateString('vi-VN') + '</span>';
+      var authorSpan = el('span', null, 'Tác giả: ');
+      var login = item.author && item.author.login ? item.author.login : 'unknown';
+      authorSpan.appendChild(el('strong', null, '@' + login));
+      if (item.author && item.author.name && item.author.name !== login) {
+        authorSpan.appendChild(document.createTextNode(' (' + item.author.name + ')'));
+      }
+      meta.appendChild(authorSpan);
+      meta.appendChild(el('span', null, '•'));
+      meta.appendChild(el('span', null, 'Ngày tạo: ' + new Date(item.createdAt).toLocaleDateString('vi-VN')));
       card.appendChild(meta);
 
       if (item.body && item.body.trim().length > 0) {

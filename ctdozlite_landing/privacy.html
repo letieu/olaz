@@ -213,7 +213,7 @@
   <div class="wrap">
     <div class="meta-tag">Chính sách minh bạch &amp; Bảo vệ dữ liệu cá nhân</div>
     <h1>Chính sách quyền riêng tư</h1>
-    <div class="updated">Cập nhật lần cuối: 16/11/2026 · Tuân thủ Luật Bảo vệ dữ liệu cá nhân số 91/2025/QH15 &amp; Nghị định 356/2025/NĐ-CP</div>
+    <div class="updated">Cập nhật lần cuối: 12/12/2026 (v0.1.7) · Tham chiếu Luật Bảo vệ dữ liệu cá nhân số 91/2025/QH15 &amp; Nghị định 356/2025/NĐ-CP</div>
 
     <div class="card-box">
       <p style="margin-bottom: 0; color: var(--text); font-weight: 500;">
@@ -227,18 +227,19 @@
     </p>
     <p>Các tệp dữ liệu được tạo và lưu trữ độc quyền trên ổ đĩa của bạn bao gồm:</p>
     <ul>
-      <li><code>session.json</code>: Chứa mã phiên (tokens), cookie xác thực tạm thời do máy chủ trả về sau khi bạn chủ động quét mã QR hoặc đăng nhập. File này được bảo vệ với quyền truy cập riêng tư (0600 trên Unix).</li>
-      <li><code>threads_cache.json</code>: Bản chụp bộ nhớ đệm danh sách hội thoại gần nhất nhằm tăng tốc độ tải giao diện khi khởi động lại ứng dụng.</li>
-      <li><code>zalo_history.db</code>: Cơ sở dữ liệu SQLite cục bộ lưu trữ các tin nhắn đã nhận và gửi. Bạn nắm quyền kiểm soát, sao lưu hoặc xóa bỏ tuyệt đối tệp này.</li>
-      <li><code>call_trace.log</code> / <code>voip.log</code>: Tệp nhật ký kỹ thuật cho tín hiệu cuộc gọi (chỉ ghi nhận khi bật chế độ chẩn đoán lập trình viên <code>--dev</code> hoặc <code>ZALO_VOIP_LOG</code>).</li>
+      <li><code>session.json</code>: Chứa mã phiên (tokens), cookie xác thực tạm thời do máy chủ trả về sau khi bạn chủ động quét mã QR hoặc đăng nhập. Từ <code>v0.1.7</code>, tệp này được mã hoá tại chỗ bởi <code>session_vault</code> (Windows DPAPI theo tài khoản người dùng hiện tại; khóa AEAD gắn máy/người dùng trên macOS &amp; Linux, phân quyền <code>0600</code> trên Unix).</li>
+      <li><code>accounts/&lt;uin&gt;_threads.json</code>: Bản chụp metadata tóm tắt (summary-only, không lưu mảng nội dung tin nhắn) tách riêng theo từng tài khoản nhằm tăng tốc độ tải danh sách hội thoại.</li>
+      <li><code>accounts/&lt;uin&gt;_history.db</code>: Cơ sở dữ liệu SQLite WAL lược đồ v8, gắn khóa <code>owner_uin</code> trong bảng <code>storage_meta</code> để cô lập hoàn toàn tin nhắn giữa các tài khoản. Bạn nắm quyền kiểm soát, sao lưu hoặc xóa bỏ tuyệt đối tệp này.</li>
+      <li><code>app_settings.json</code> &amp; tệp chẩn đoán (<code>call_trace.log</code> / <code>voip.log</code>): Lưu cài đặt giao diện/ghim/thư mục theo tài khoản; nhật ký cuộc gọi chỉ ghi nhận khi bật chế độ <code>--dev</code> hoặc <code>ZALO_VOIP_LOG</code>.</li>
     </ul>
 
-    <h2>2. Không thu thập Telemetry, Quảng cáo hay Theo dõi hành vi</h2>
+    <h2>2. Không thu thập Telemetry, Quảng cáo hay Phân loại dữ liệu nhạy cảm</h2>
     <p>
-      Nhằm bảo vệ tối đa quyền riêng tư của người sử dụng theo Luật Bảo vệ dữ liệu cá nhân 91/2025/QH15:
+      Tham chiếu Luật Bảo vệ dữ liệu cá nhân số 91/2025/QH15 và phân loại dữ liệu tại Điều 4 khoản 1 Nghị định 356/2025/NĐ-CP:
     </p>
     <ul>
-      <li>Ứng dụng hoàn toàn <strong>không</strong> tích hợp Google Analytics, Firebase, Crashlytics, Mixpanel hay bất kỳ SDK đo lường hành vi trực tuyến nào.</li>
+      <li><strong>Dữ liệu cơ bản &amp; dữ liệu nhạy cảm:</strong> Khi chạy ứng dụng desktop, thông tin phiên xác thực / nội dung trao đổi cá nhân chỉ tồn tại cục bộ trên thiết bị của bạn (không gửi về máy chủ của nhóm phát triển). Trên website <code>ctdozlite.ctdo.net</code> không đặt form thu thập dữ liệu, không nhúng Google Analytics, Firebase, Crashlytics, Mixpanel hay SDK theo dõi hành vi.</li>
+      <li><strong>Lưu trữ trình duyệt (Website):</strong> Trang web chỉ lưu duy nhất khóa <code>ctdozlite-theme</code> (<code>dark</code> / <code>light</code>) trong <code>localStorage</code> theo thao tác chuyển giao diện của bạn — không dùng cookie quảng cáo hay cookie theo dõi.</li>
       <li>Không có tiến trình chạy ngầm gửi báo cáo cấu hình phần cứng, địa chỉ IP hay nhật ký sử dụng về máy chủ của nhóm phát triển.</li>
       <li>Không thu thập, mua bán, chia sẻ hoặc khai thác danh bạ, vị trí hay thói quen nhắn tin của người dùng vì bất kỳ mục đích thương mại nào.</li>
     </ul>
@@ -260,22 +261,38 @@
     <ul>
       <li><strong>Trợ lý AI (LLM):</strong> khi dùng chức năng tóm tắt/trả lời (ví dụ lệnh <code>/sum</code> trong TUI, agent trong GUI), nội dung hội thoại và ghi chú được gửi tới endpoint AI bạn cấu hình trong Cài đặt &rarr; Trợ lý AI. Nếu endpoint là một dịch vụ host (DeepSeek, OpenAI, Anthropic, OpenRouter...), nội dung đó rời máy và chịu điều khoản của nhà cung cấp đó — thường đặt máy chủ ở nước ngoài. Nếu endpoint là Ollama trên 127.0.0.1, dữ liệu không rời máy. Ứng dụng có thể tự nhận cấu hình từ <code>~/.config/opencode/opencode.json</code> nếu bạn có — hãy kiểm tra mục "Trợ lý AI" trong Cài đặt để biết provider đang dùng.</li>
       <li><strong>Cầu nối Telegram &harr; Zalo (<code>--tg-bridge</code>):</strong> nội dung tin nhắn, tệp đính kèm và thông tin điều khiển được chuyển qua Telegram Bot API tới/từ các chat Telegram bạn cấu hình qua <code>TELEGRAM_BOT_TOKEN</code> và <code>TELEGRAM_OWNER_ID</code>.</li>
-      <li><strong>Kiểm tra cập nhật:</strong> ứng dụng gọi GitHub Releases API (api.github.com) để kiểm tra phiên bản mới. GitHub nhìn thấy địa chỉ IP và user-agent của bạn; không có dữ liệu hội thoại nào kèm theo.</li>
-      <li><strong>Trang web dự án:</strong> mở <code>ctdozlite.ctdo.net</code> sẽ tải font chữ từ Google Fonts — trình duyệt của bạn kết nối tới máy chủ Google. Ứng dụng desktop không kết nối tới Google.</li>
+      <li><strong>Kiểm tra cập nhật:</strong> Ứng dụng truy vấn GitHub Releases API (<code>api.github.com</code>) để kiểm tra phiên bản ổn định mới (hoặc bản thử nghiệm Pre-release nếu bạn tự bật tùy chọn kênh Beta trong <em>Cài đặt &rarr; Thông tin</em> ở v0.1.7). GitHub nhìn thấy địa chỉ IP và User-Agent của kết nối HTTP; không có dữ liệu hội thoại nào được gửi kèm.</li>
+      <li><strong>Trang web dự án:</strong> Mở <code>ctdozlite.ctdo.net</code> sẽ tải phông chữ từ Google Fonts (<code>fonts.googleapis.com</code> / <code>fonts.gstatic.com</code>) — trình duyệt của bạn kết nối trực tiếp tới máy chủ Google cho tác vụ hiển thị này. Ứng dụng desktop không kết nối tới Google.</li>
     </ul>
     <p>
       Nhóm phát triển <strong>không</strong> phải là bên kiểm soát hay xử lý dữ liệu cho các kết nối này. Nếu bạn bật một tính năng tùy chọn, bạn chính là bên quyết định chuyển dữ liệu (có thể bao gồm dữ liệu của người khác trong hội thoại) tới dịch vụ bạn chọn, và chịu trách nhiệm với điều khoản của dịch vụ đó, cũng như các quy định về chuyển dữ liệu cá nhân ra nước ngoài (Điều 20 Luật 91/2025/QH15) nếu endpoint đặt ở nước ngoài. Với hội thoại nhóm/1-1, người gửi khác trong hội thoại không thể đồng ý trước với việc bạn dùng trợ lý AI — hãy cân nhắc trước khi bật cho các hội thoại nhạy cảm.
     </p>
 
-    <h2>5. Quyền của chủ thể dữ liệu &amp; Quyền xóa bỏ (Right to Erasure)</h2>
+    <h2 id="contributors-rights">5. Quyền của chủ thể dữ liệu &amp; Quyền xóa bỏ</h2>
     <p>
-      Theo quy định tại Điều 9 Luật Bảo vệ dữ liệu cá nhân số 91/2025/QH15, bạn có toàn quyền kiểm soát, trích xuất và xóa bỏ dữ liệu cá nhân của mình bất kỳ lúc nào:
+      Theo quy định tại <strong>Điều 4 khoản 1 Luật Bảo vệ dữ liệu cá nhân số 91/2025/QH15</strong>, bạn có các quyền được biết, đồng ý, xem, chỉnh sửa, yêu cầu xóa, hạn chế xử lý, phản đối xử lý và khiếu nại liên quan đến dữ liệu cá nhân của mình:
     </p>
     <ul>
-      <li><strong>Xóa phiên đăng nhập:</strong> Chạy lệnh <code>ctdozlite --logout</code> để thu hồi phiên và xóa ngay lập tức các tệp <code>session.json</code>, <code>threads_cache.json</code>.</li>
-      <li><strong>Xóa triệt để toàn bộ dữ liệu cục bộ:</strong> Sử dụng chức năng <em>"Xóa toàn bộ dữ liệu cục bộ"</em> trong mục <strong>Cài đặt &rarr; Dữ liệu</strong> (hoặc xóa thủ công tệp <code>zalo_history.db</code> trong thư mục làm việc của ứng dụng).</li>
-      <li><strong>Thu hồi quyền truy cập từ xa:</strong> Bạn có thể mở ứng dụng Zalo trên điện thoại di động (<strong>Cài đặt &rarr; Tài khoản và bảo mật &rarr; Lịch sử đăng nhập</strong>) để đăng xuất phiên ctdozlite từ xa, vô hiệu hóa ngay lập tức mọi mã khóa phiên hiện tại.</li>
+      <li><strong>Xóa phiên đăng nhập trong ứng dụng:</strong> Chạy lệnh <code>ctdozlite --logout</code> để thu hồi phiên và xóa ngay tệp <code>session.json</code> (lịch sử cục bộ trong <code>accounts/&lt;uin&gt;_history.db</code> vẫn được giữ nguyên trừ khi bạn chủ động xóa).</li>
+      <li><strong>Xóa triệt để toàn bộ dữ liệu cục bộ:</strong> Sử dụng chức năng dọn dẹp trong <strong>Cài đặt &rarr; Lưu trữ</strong> hoặc xóa thủ công thư mục dữ liệu (xem đường dẫn bằng <code>ctdozlite --print-data-dir</code>).</li>
+      <li><strong>Thu hồi quyền truy cập từ xa:</strong> Mở ứng dụng Zalo trên điện thoại di động (<strong>Cài đặt &rarr; Tài khoản và bảo mật &rarr; Lịch sử đăng nhập</strong>) để đăng xuất phiên ctdozlite từ xa, vô hiệu hóa ngay mọi mã khóa phiên hiện tại.</li>
     </ul>
+
+    <div class="card-box">
+      <p style="color: var(--text); font-weight: 600; margin-bottom: 10px;">
+        Dữ liệu hiển thị công khai trên trang <a href="contributors.html">contributors.html</a> &amp; <a href="issues.html">issues.html</a>
+      </p>
+      <p style="margin-bottom: 12px;">
+        Tên hiển thị, tên tài khoản GitHub và tóm tắt góp ý được tổng hợp từ bài đăng cộng đồng công khai và GitHub Issues/PRs nhằm ghi nhận đóng góp cho dự án mã nguồn mở phi thương mại (dữ liệu cá nhân cơ bản). Nếu bạn có tên trong danh sách và muốn <strong>xem, chỉnh sửa, ẩn danh hoặc gỡ bỏ</strong> thông tin khỏi website:
+      </p>
+      <ul style="margin-bottom: 12px;">
+        <li><strong>Kênh tiếp nhận:</strong> Email trực tiếp tới maintainer tại <a href="mailto:tienichpc1110@gmail.com">tienichpc1110@gmail.com</a> hoặc mở yêu cầu qua <a href="https://github.com/ctdoteam1110/ctdozlite/issues" target="_blank" rel="noreferrer">GitHub Issues</a>.</li>
+        <li><strong>Thời hạn xử lý (Điều 5 Nghị định 356/2025/NĐ-CP):</strong> Phản hồi và hướng dẫn tiếp nhận trong <strong>2 ngày làm việc</strong>; xem/chỉnh sửa trong <strong>10 ngày</strong>; hạn chế/rút đồng ý trong <strong>15 ngày</strong>; xóa/gỡ khỏi trang web trong vòng <strong>20 ngày</strong> (trường hợp phức tạp gia hạn tối đa 1 lần và có thông báo lý do).</li>
+      </ul>
+      <p style="margin-bottom: 0; font-size: 13.5px;">
+        Lưu ý: nội dung tại mục Issue/PR trên <code>github.com</code> tuân theo điều khoản công khai của nền tảng GitHub; yêu cầu gửi tới maintainer sẽ xử lý gỡ/ẩn khỏi bản sao lưu hiển thị trên website <code>ctdozlite.ctdo.net</code>.
+      </p>
+    </div>
 
     <h2>6. Trách nhiệm người dùng</h2>
     <p>

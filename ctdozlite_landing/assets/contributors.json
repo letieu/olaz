@@ -1351,8 +1351,8 @@
     "tag": "GitHub Issue (#110)",
     "role": "Issue #110: Đề xuất thêm mã khóa bảo vệ riêng tư cho ứng dụng Zalo",
     "detail": "Đề xuất bổ sung mã PIN 4 chữ số hoặc mật khẩu tùy chọn để khóa màn hình ứng dụng.",
-    "status": "planned",
-    "statusText": "Đã ghi nhận đề xuất",
+    "status": "active",
+    "statusText": "Đã hoàn thiện",
     "source": "GitHub ctdozlite"
   },
   {
@@ -1363,8 +1363,8 @@
     "tag": "GitHub Issue (#83)",
     "role": "Issue #83: Đề xuất import lịch sử chat trực tiếp từ Zalo PC chính thức",
     "detail": "Đề xuất hỗ trợ đọc và nhập dữ liệu lịch sử trò chuyện từ bản Zalo PC cài sẵn trên máy.",
-    "status": "planned",
-    "statusText": "Đã ghi nhận đề xuất",
+    "status": "active",
+    "statusText": "Đã hoàn thiện",
     "source": "GitHub ctdozlite"
   },
   {
@@ -1389,6 +1389,54 @@
     "detail": "Tham gia mở issue báo lỗi và thử nghiệm các phiên bản sớm trên GitHub.",
     "status": "active",
     "statusText": "Đã ghi nhận",
+    "source": "GitHub ctdozlite"
+  },
+  {
+    "id": 117,
+    "name": "@Keinamvy",
+    "avatar": "KN",
+    "type": "sync",
+    "tag": "GitHub PR (#274)",
+    "role": "PR #274: Pure-Rust Phone Sync V2 (v0.1.7)",
+    "detail": "Hiện thực hoá giải mã và đồng bộ lịch sử điện thoại iOS Sync V2 hoàn toàn bằng Rust, bỏ phụ thuộc Wasmtime mặc định.",
+    "status": "active",
+    "statusText": "Đã gộp vào v0.1.7",
+    "source": "GitHub ctdozlite"
+  },
+  {
+    "id": 118,
+    "name": "@NguyenThoaizippro",
+    "avatar": "NT",
+    "type": "platform",
+    "tag": "GitHub PR (#273)",
+    "role": "PR #273: Sửa dán ảnh Cmd+V & NSImage trên macOS (v0.1.7)",
+    "detail": "Khắc phục lỗi phím tắt Cmd+V và đọc dữ liệu ảnh NSImage từ NSPasteboard khi dán ảnh trên macOS.",
+    "status": "active",
+    "statusText": "Đã gộp vào v0.1.7",
+    "source": "GitHub ctdozlite"
+  },
+  {
+    "id": 119,
+    "name": "@thanhtrieunguyen",
+    "avatar": "TT",
+    "type": "feat",
+    "tag": "GitHub PR (#269, #275)",
+    "role": "PR #269 & #275: Mute 2 chiều & thư mục download_dir (v0.1.7)",
+    "detail": "Đồng bộ trạng thái tắt thông báo hai chiều theo Zalo PC và sửa lưu tệp đúng thư mục tải người dùng đã cấu hình.",
+    "status": "active",
+    "statusText": "Đã gộp vào v0.1.7",
+    "source": "GitHub ctdozlite"
+  },
+  {
+    "id": 120,
+    "name": "@NamGTitm",
+    "avatar": "NG",
+    "type": "feat",
+    "tag": "GitHub PR (#260)",
+    "role": "PR #260: Đồng bộ hộp thư Ưu tiên / Khác",
+    "detail": "Đóng góp phân tách và đồng bộ hộp thư Ưu tiên / Khác giúp danh sách hội thoại gọn gàng như Zalo chính thức.",
+    "status": "active",
+    "statusText": "Đã phát hành",
     "source": "GitHub ctdozlite"
   }
 ]
