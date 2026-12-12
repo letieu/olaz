@@ -16,11 +16,11 @@ A lightweight, pure **Rust** Zalo Desktop client (`eframe`/`egui` + `ratatui`) c
 
 ---
 
-## ⚡ Performance Snapshot (`v0.1.4`)
+## ⚡ Performance Snapshot (`v0.1.7`)
 
 | Metric (Windows 11, `--release`) | Official Electron Client | `ctdozlite` (Rust Native) |
 | :--- | :--- | :--- |
-| **Idle RAM (Working Set)** | 1,800 – 1,975 MB | **~156 MB** *(Private: ~62 – 80 MB, >91% less RAM)* |
+| **Idle RAM (Working Set)** | 1,800 – 1,975 MB | **~97 MB** *(Private: ~45 – 65 MB, >94% less RAM)* |
 | **Background Processes** | 7 processes | **1 single native process** |
 | **Cold Window Startup** | 2.5 – 4.0 s | **~0.04 – 0.15 s** |
 | **Runtime Dependencies** | Chromium + Node.js | **Pure native binary** (optional `ffmpeg` for video calls) |
@@ -29,8 +29,8 @@ A lightweight, pure **Rust** Zalo Desktop client (`eframe`/`egui` + `ratatui`) c
 
 ## ✨ Key Highlights
 
-- **Real-Time Messaging & Rich Media:** 1-on-1, Groups, My Cloud, quote-replies, forwarding, reactions (`❤️` hover bar), Group Polls, UTF-16 `@mention`, `Ctrl+V` clipboard images, Vietnamese sticker auto-suggest, and built-in PDF/Office/CSV preview.
-- **Dual Mobile History Sync:** Wasmtime-powered iOS Sync V2 (`libzproto_wasm`) with automatic fallback to Android Sync V1 (RSA-2048 + AES-256 + LZMA2).
+- **Real-Time Messaging & Rich Media:** 1-on-1, Groups, My Cloud, quote-replies, forwarding, reactions (`❤️` hover bar), Group Polls, UTF-16 `@mention`, `Ctrl+V` / `Cmd+V` clipboard images, Vietnamese sticker auto-suggest, and built-in 40+ format PDF/SVG/Office/Archive/Code preview.
+- **Dual Mobile History Sync:** Pure-Rust iOS Sync V2 ([#274](https://github.com/ctdoteam1110/ctdozlite/pull/274), no Wasmtime required by default) with automatic fallback to Android Sync V1 (RSA-2048 + AES-256 + LZMA2).
 - **3-Tier Storage Manager & Multi-Account:** Per-account SQLite WAL (`accounts/<uin>_history.db`), separated **Media / Cache / System** storage breakdown, one-click cache cleanup, and storage folder relocation.
 - **4-Digit PIN App Lock & System Tray:** Quick lock (`Ctrl+L`), idle/sleep auto-lock, redacted notifications, and native Windows/Linux system tray support.
 - **Pure Rust 1-on-1 VoIP:** Native signaling, ZRTP handshake, `cpal` + `opus` audio, and H.264 RTP/RTCP video calls.

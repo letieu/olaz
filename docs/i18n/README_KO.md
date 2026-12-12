@@ -16,11 +16,11 @@ Electron이나 Chromium 없이 순수 **Rust**(`eframe`/`egui` + `ratatui`)로 �
 
 ---
 
-## ⚡ 성능 요약 (`v0.1.4`)
+## ⚡ 성능 요약 (`v0.1.7`)
 
 | 항목 (Windows 11, `--release`) | 공식 Electron 앱 | `ctdozlite` (Rust Native) |
 | :--- | :--- | :--- |
-| **대기 RAM (Working Set)** | 1,800 – 1,975 MB | **~156 MB** *(Private: ~62 – 80 MB, 91% 이상 절감)* |
+| **대기 RAM (Working Set)** | 1,800 – 1,975 MB | **~97 MB** *(94% 이상 절감)* |
 | **백그라운드 프로세스** | 7개 프로세스 | **단일 네이티브 프로세스 (1개)** |
 | **창 초기 구동 시간** | 2.5 – 4.0초 | **~0.04 – 0.15초** |
 | **런타임 의존성** | Chromium + Node.js | **순수 네이티브 바이너리** (영상 통화 시 `ffmpeg` 선택) |
@@ -29,8 +29,8 @@ Electron이나 Chromium 없이 순수 **Rust**(`eframe`/`egui` + `ratatui`)로 �
 
 ## ✨ 주요 기능
 
-- **실시간 메시징 및 미디어:** 1:1 및 그룹 채팅, 마이 클라우드, 답장/전달, 리액션, 그룹 투표(Polls), `@멘션`, 클립보드 이미지 붙여넣기(`Ctrl+V`), 베트남어 스티커 추천, PDF/Office 문서 미리보기.
-- **듀얼 모바일 대화 동기화:** Wasmtime 기반 iOS Sync V2(`libzproto_wasm`) 및 Android Sync V1(RSA-2048 + AES-256 + LZMA2) 자동 전환.
+- **실시간 메시징 및 미디어:** 1:1 및 그룹 채팅, 마이 클라우드, 답장/전달, 리액션, 그룹 투표(Polls), `@멘션`, `Ctrl+V` / `Cmd+V` 이미지 붙여넣기, 베트남어 스티커 추천, 40+ 포맷 PDF/SVG/Office/압축/코드 내장 미리보기.
+- **듀얼 모바일 대화 동기화:** 순수 Rust 기반 iOS Sync V2(`#274`, 기본 Wasmtime 불필요) 및 Android Sync V1(RSA-2048 + AES-256 + LZMA2) 자동 전환.
 - **3단계 스토리지 매니저 및 다중 계정:** 계정별 분리된 SQLite WAL(`accounts/<uin>_history.db`), **미디어 / 캐시 / 시스템** 용량 분리 관리, 원클릭 캐시 정리 및 저장 폴더 이동.
 - **4자리 PIN 앱 잠금 및 시스템 트레이:** 빠른 잠금(`Ctrl+L`), 유휴/절전 시 자동 잠금, 알림 내용 숨김, Windows/Linux 트레이 지원.
 - **순수 Rust 1:1 VoIP & 듀얼 UI:** ZRTP, Opus 오디오, H.264 영상 통화 및 데스크톱 GUI(`egui`) / 터미널 TUI(`ratatui`), 로컬 REST/MCP 서버, Rhai 스크립트, 텔레그램 양방향 브리지 지원.
