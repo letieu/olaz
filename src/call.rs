@@ -398,11 +398,22 @@ pub async fn upgrade_session_for_group_call(s: &Session) -> Result<()> {
     Ok(())
 }
 
+/// Return `true` when verbose call tracing (`call_trace.log` and `[call]` stderr output) is enabled.
+pub fn call_trace_enabled() -> bool {
+    crate::logger::is_dev_mode()
+        || std::env::var("ZALO_CALL_TRACE")
+            .map(|v| v == "1" || v.eq_ignore_ascii_case("true"))
+            .unwrap_or(false)
+}
+
 /// Append a diagnostic line to `call_trace.log` (current directory) and mirror it to stderr.
 ///
 /// The trace contains decrypted signaling payloads (call ids, session ids, RTP addresses),
 /// so treat `call_trace.log` like `session.json`: never commit it.
 pub fn trace_line(tag: &str, body: impl AsRef<str>) {
+    if !call_trace_enabled() {
+        return;
+    }
     use std::io::Write;
     let body = body.as_ref();
     let ts = crate::login::unix_now();
@@ -3212,16 +3223,19 @@ impl CallBridge {
                                 }
                             }
                             let mut guard = active_clone.lock().await;
-                            eprintln!(
-                                "[call] AnswerCall accept={} guard={}",
-                                accept,
-                                guard
-                                    .as_ref()
-                                    .map(|st| format!(
-                                        "call_id={} connected={} ringing_sent={}",
-                                        st.call_id, st.is_connected, st.ringing_sent
-                                    ))
-                                    .unwrap_or_else(|| "None".into())
+                            trace_line(
+                                "ANSWER_CALL",
+                                format!(
+                                    "accept={} guard={}",
+                                    accept,
+                                    guard
+                                        .as_ref()
+                                        .map(|st| format!(
+                                            "call_id={} connected={} ringing_sent={}",
+                                            st.call_id, st.is_connected, st.ringing_sent
+                                        ))
+                                        .unwrap_or_else(|| "None".into())
+                                ),
                             );
                             if let Some(ref mut st) = *guard {
                                 let call_id = st.call_id;
@@ -3807,7 +3821,7 @@ impl CallBridge {
                                 }
                             }
                             "answer" | "group_answer" => {
-                                eprintln!("[call] ctrl answer raw: {}", voip_ctrl);
+                                trace_line("CTRL_ANSWER", format!("{voip_ctrl}"));
                                 let status = data
                                     .get("status")
                                     .and_then(|v| {
@@ -3817,17 +3831,20 @@ impl CallBridge {
                                     })
                                     .unwrap_or(0);
                                 let mut guard = active_call.lock().await;
-                                eprintln!(
-                                    "[call] answer evt: ev_call_id={} status={} state={}",
-                                    ev_call_id,
-                                    status,
-                                    guard
-                                        .as_ref()
-                                        .map(|st| format!(
-                                            "call_id={} connected={} caller={}",
-                                            st.call_id, st.is_connected, st.is_caller
-                                        ))
-                                        .unwrap_or_else(|| "None".into())
+                                trace_line(
+                                    "ANSWER_EVT",
+                                    format!(
+                                        "ev_call_id={} status={} state={}",
+                                        ev_call_id,
+                                        status,
+                                        guard
+                                            .as_ref()
+                                            .map(|st| format!(
+                                                "call_id={} connected={} caller={}",
+                                                st.call_id, st.is_connected, st.is_caller
+                                            ))
+                                            .unwrap_or_else(|| "None".into())
+                                    ),
                                 );
                                 if guard.is_none() {
                                     let self_uin = s_snap
@@ -3996,9 +4013,12 @@ impl CallBridge {
                                     //    or rejected/ended on another device (eff_status != 0).
                                     // Dismiss ringing on this desktop client and clean up active call resources.
                                     let is_group = st_check.is_group;
-                                    eprintln!(
-                                        "[call] dismiss: mobile handled call {}, eff_status={}",
-                                        ev_call_id, eff_status
+                                    trace_line(
+                                        "DISMISS",
+                                        format!(
+                                            "mobile handled call {}, eff_status={}",
+                                            ev_call_id, eff_status
+                                        ),
                                     );
                                     let _taken = guard.take();
                                     dismissed_by_peer.insert(ev_call_id);
@@ -4537,9 +4557,12 @@ impl CallBridge {
                                         _ => None,
                                     })
                                     .unwrap_or_default();
-                                eprintln!(
-                                    "[call] incoming request call_id={} caller={} data={}",
-                                    ev_call_id, caller_id, data
+                                trace_line(
+                                    "INCOMING",
+                                    format!(
+                                        "call_id={} caller={} data={}",
+                                        ev_call_id, caller_id, data
+                                    ),
                                 );
                                 let caller_name = media
                                     .get("Dname")

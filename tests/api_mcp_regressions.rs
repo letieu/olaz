@@ -4,9 +4,12 @@ use std::fs;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
+use std::time::Duration;
+use tokio::io::AsyncWriteExt;
 use tokio::sync::Mutex;
 use zalo_rust::api_mcp::{
-    handle_mcp_request, handle_mcp_request_bound, handle_rest_request, run_local_http_server,
+    handle_mcp_request, handle_mcp_request_bound, handle_rest_request, read_http_request,
+    run_local_http_server,
 };
 use zalo_rust::session::{LoginInfo, Session};
 use zalo_rust::store::{self, MessageStore, StoredMessage, StoredThread};
@@ -429,4 +432,49 @@ async fn scheduled_reads_leave_schema_uninitialized() {
         )
         .unwrap();
     assert!(!scheduled_table_exists);
+}
+
+#[tokio::test]
+async fn read_http_request_reassembles_split_header_and_chunked_body_writes() {
+    let body = r#"{"rules":[{"id":"verify-rule-1","keyword":"ping"}]}"#;
+    let head = format!(
+        "POST /api/v1/autoreply HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n",
+        body.len()
+    );
+    let (mut client, mut server) = tokio::io::duplex(256);
+    let writer = tokio::spawn(async move {
+        client.write_all(head.as_bytes()).await.unwrap();
+        client.flush().await.unwrap();
+        tokio::time::sleep(Duration::from_millis(15)).await;
+        let mid = body.len() / 2;
+        client.write_all(&body.as_bytes()[..mid]).await.unwrap();
+        client.flush().await.unwrap();
+        tokio::time::sleep(Duration::from_millis(15)).await;
+        client.write_all(&body.as_bytes()[mid..]).await.unwrap();
+        client.flush().await.unwrap();
+    });
+
+    let (parsed_head, parsed_body) = read_http_request(&mut server).await.unwrap();
+    writer.await.unwrap();
+    assert!(parsed_head.starts_with("POST /api/v1/autoreply HTTP/1.1"));
+    assert_eq!(parsed_body, body);
+}
+
+#[tokio::test]
+async fn read_http_request_rejects_oversized_and_malformed_content_length() {
+    let (mut client, mut server) = tokio::io::duplex(256);
+    client
+        .write_all(b"POST /api/v1/autoreply HTTP/1.1\r\nContent-Length: 999999\r\n\r\n")
+        .await
+        .unwrap();
+    drop(client);
+    assert_eq!(read_http_request(&mut server).await.unwrap_err().0, 413);
+
+    let (mut client2, mut server2) = tokio::io::duplex(256);
+    client2
+        .write_all(b"POST /api/v1/autoreply HTTP/1.1\r\nContent-Length: nope\r\n\r\n")
+        .await
+        .unwrap();
+    drop(client2);
+    assert_eq!(read_http_request(&mut server2).await.unwrap_err().0, 400);
 }

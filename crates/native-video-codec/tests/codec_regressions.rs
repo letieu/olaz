@@ -207,19 +207,80 @@ mod tests {
     }
 
     #[test]
-    fn enforces_bt601_limited_range_color_signaling() {
+    fn accepts_mobile_bt601_bt709_full_and_limited_color_signaling() {
+        for (full_range, matrix, expected) in [
+            (false, 6, YuvColorSpace::Bt601Limited),
+            (true, 6, YuvColorSpace::Bt601Full),
+            (false, 5, YuvColorSpace::Bt601Limited),
+            (false, 1, YuvColorSpace::Bt709Limited),
+            (true, 1, YuvColorSpace::Bt709Full),
+            (false, 2, YuvColorSpace::Bt601Limited),
+        ] {
+            let info = inspect_sps(
+                &annexb_nals(&baseline_sps_with_color(120, 68, 4, Some((full_range, matrix))))
+                    .unwrap()[0],
+            )
+            .unwrap();
+            assert_eq!(info.color_space, expected);
+        }
         assert!(inspect_sps(
-            &annexb_nals(&baseline_sps_with_color(120, 68, 4, Some((false, 6)))).unwrap()[0]
-        )
-        .is_ok());
-        assert!(inspect_sps(
-            &annexb_nals(&baseline_sps_with_color(120, 68, 4, Some((true, 6)))).unwrap()[0]
+            &annexb_nals(&baseline_sps_with_color(120, 68, 4, Some((false, 9)))).unwrap()[0]
         )
         .is_err());
-        assert!(inspect_sps(
-            &annexb_nals(&baseline_sps_with_color(120, 68, 4, Some((false, 1)))).unwrap()[0]
+    }
+
+    #[test]
+    fn accepts_portrait_720p_and_1080p_sps_and_rejects_oversized() {
+        let hd_portrait = inspect_sps(
+            &annexb_nals(&baseline_sps(45, 80, 0)).unwrap()[0],
         )
-        .is_err());
+        .unwrap();
+        assert_eq!((hd_portrait.width, hd_portrait.height), (720, 1280));
+
+        let fhd_portrait = inspect_sps(
+            &annexb_nals(&baseline_sps(67, 120, 0)).unwrap()[0],
+        )
+        .unwrap();
+        assert_eq!((fhd_portrait.width, fhd_portrait.height), (1072, 1920));
+
+        assert!(inspect_sps(&annexb_nals(&baseline_sps(80, 121, 0)).unwrap()[0]).is_err());
+    }
+
+    #[test]
+    fn accepts_high_profile_portrait_sps_from_mobile_peer() {
+        fn ue_push(bits: &mut Vec<bool>, value: u32) {
+            let value = value + 1;
+            let count = 32 - value.leading_zeros();
+            bits.extend(std::iter::repeat_n(false, (count - 1) as usize));
+            for shift in (0..count).rev() {
+                bits.push(value & (1 << shift) != 0);
+            }
+        }
+        let mut bits = Vec::new();
+        ue_push(&mut bits, 0);
+        ue_push(&mut bits, 1);
+        ue_push(&mut bits, 0);
+        ue_push(&mut bits, 0);
+        bits.extend([false, false]);
+        ue_push(&mut bits, 0);
+        ue_push(&mut bits, 0);
+        ue_push(&mut bits, 0);
+        ue_push(&mut bits, 1);
+        bits.push(false);
+        ue_push(&mut bits, 23 - 1);
+        ue_push(&mut bits, 40 - 1);
+        bits.extend([true, false, false]);
+        bits.push(false);
+        bits.push(true);
+        while bits.len() % 8 != 0 {
+            bits.push(false);
+        }
+        let mut nal = vec![0x67, 100, 0x00, 30];
+        for chunk in bits.chunks_exact(8) {
+            nal.push(chunk.iter().fold(0u8, |acc, bit| (acc << 1) | u8::from(*bit)));
+        }
+        let info = inspect_sps(&nal).unwrap();
+        assert_eq!((info.width, info.height), (368, 640));
     }
 
     /// Verify that invalid NAL headers and malformed parameter sets surface

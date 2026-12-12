@@ -12,30 +12,72 @@ const MAX_UNIT: usize = 1024 * 1024;
 const WIDTH: usize = 320;
 const HEIGHT: usize = 240;
 
-/// A baseline 320×240, 15 fps H.264 encoder.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum YuvColorSpace {
+    Bt601Limited,
+    Bt601Full,
+    Bt709Limited,
+    Bt709Full,
+}
+
+/// A configurable baseline H.264 encoder with bilinear scaling.
 pub struct VideoEncoder {
     encoder: Encoder,
+    width: usize,
+    height: usize,
 }
 impl VideoEncoder {
-    /// Creates the native encoder.
+    /// Creates the native 320×240, 15 fps encoder.
     /// # Errors
     /// Returns an error if OpenH264 initialization fails.
     pub fn new() -> Result<Self> {
+        Self::with_config(WIDTH, HEIGHT, 15.0, 260_000)
+    }
+    /// Creates a native baseline encoder targeting explicit dimensions, framerate, and bitrate.
+    /// # Errors
+    /// Returns an error if parameters are invalid or OpenH264 initialization fails.
+    pub fn with_config(width: usize, height: usize, fps: f32, bitrate_bps: u32) -> Result<Self> {
+        ensure!(
+            width >= 16
+                && height >= 16
+                && width % 2 == 0
+                && height % 2 == 0
+                && width.max(height) <= 1920
+                && width.min(height) <= 1080,
+            "invalid encoder dimensions"
+        );
+        ensure!(
+            fps.is_finite() && (1.0..=60.0).contains(&fps),
+            "invalid encoder frame rate"
+        );
+        ensure!(bitrate_bps >= 64_000, "invalid encoder bitrate");
+        let level = if width * height > WIDTH * HEIGHT {
+            Level::Level_3_1
+        } else {
+            Level::Level_3_0
+        };
+        let gop = if fps >= 20.0 {
+            (fps.round() as u32).saturating_mul(2).clamp(15, 120)
+        } else {
+            (fps.round() as u32).clamp(15, 60)
+        };
         let config = EncoderConfig::new()
-            .bitrate(BitRate::from_bps(260_000))
-            .max_frame_rate(FrameRate::from_hz(15.0))
+            .bitrate(BitRate::from_bps(bitrate_bps))
+            .max_frame_rate(FrameRate::from_hz(fps))
             .rate_control_mode(RateControlMode::Bitrate)
             .profile(Profile::Baseline)
-            .level(Level::Level_3_0)
-            .intra_frame_period(IntraFramePeriod::from_num_frames(15))
+            .level(level)
+            .intra_frame_period(IntraFramePeriod::from_num_frames(gop))
             .skip_frames(false)
             .num_threads(1);
         Ok(Self {
             encoder: Encoder::with_api_config(OpenH264API::from_source(), config)
                 .context("initialize native H264 encoder")?,
+            width,
+            height,
         })
     }
-    /// Fits packed RGB into a 4:3 frame and encodes one Annex-B access unit.
+    /// Fits packed RGB into the configured frame size using bilinear scaling and encodes one Annex-B access unit.
     /// # Errors
     /// Returns an error for invalid RGB dimensions or a native encoder failure.
     pub fn encode_rgb(
@@ -58,21 +100,53 @@ impl VideoEncoder {
             rgb.len() == expected,
             "RGB byte length does not match dimensions"
         );
-        let (fit_width, fit_height) = if width * HEIGHT > height * WIDTH {
-            (WIDTH, (height * WIDTH / width).max(1))
+        let (target_w, target_h) = (self.width, self.height);
+        let (fit_width, fit_height) = if width * target_h > height * target_w {
+            (target_w, (height * target_w / width).max(1))
         } else {
-            ((width * HEIGHT / height).max(1), HEIGHT)
+            ((width * target_h / height).max(1), target_h)
         };
-        let mut fitted = vec![0; WIDTH * HEIGHT * 3];
-        let (left, top) = ((WIDTH - fit_width) / 2, (HEIGHT - fit_height) / 2);
-        for y in 0..fit_height {
-            for x in 0..fit_width {
-                let src = ((y * height / fit_height) * width + x * width / fit_width) * 3;
-                let dst = ((y + top) * WIDTH + x + left) * 3;
-                fitted[dst..dst + 3].copy_from_slice(&rgb[src..src + 3]);
+        let mut fitted = vec![0; target_w * target_h * 3];
+        let (left, top) = ((target_w - fit_width) / 2, (target_h - fit_height) / 2);
+        if fit_width == width && fit_height == height {
+            for y in 0..fit_height {
+                let src_start = y * width * 3;
+                let dst_start = ((y + top) * target_w + left) * 3;
+                fitted[dst_start..dst_start + width * 3]
+                    .copy_from_slice(&rgb[src_start..src_start + width * 3]);
+            }
+        } else {
+            let max_src_x = width - 1;
+            let max_src_y = height - 1;
+            for y in 0..fit_height {
+                let fy = (y as f32 + 0.5) * (height as f32 / fit_height as f32) - 0.5;
+                let fy_clamped = fy.clamp(0.0, max_src_y as f32);
+                let y0 = fy_clamped.floor() as usize;
+                let y1 = (y0 + 1).min(max_src_y);
+                let wy1 = fy_clamped - y0 as f32;
+                let wy0 = 1.0 - wy1;
+                for x in 0..fit_width {
+                    let fx = (x as f32 + 0.5) * (width as f32 / fit_width as f32) - 0.5;
+                    let fx_clamped = fx.clamp(0.0, max_src_x as f32);
+                    let x0 = fx_clamped.floor() as usize;
+                    let x1 = (x0 + 1).min(max_src_x);
+                    let wx1 = fx_clamped - x0 as f32;
+                    let wx0 = 1.0 - wx1;
+                    let p00 = (y0 * width + x0) * 3;
+                    let p10 = (y0 * width + x1) * 3;
+                    let p01 = (y1 * width + x0) * 3;
+                    let p11 = (y1 * width + x1) * 3;
+                    let dst = ((y + top) * target_w + x + left) * 3;
+                    for c in 0..3 {
+                        let top_val = f32::from(rgb[p00 + c]) * wx0 + f32::from(rgb[p10 + c]) * wx1;
+                        let bot_val = f32::from(rgb[p01 + c]) * wx0 + f32::from(rgb[p11 + c]) * wx1;
+                        let v = (top_val * wy0 + bot_val * wy1).round();
+                        fitted[dst + c] = v.clamp(0.0, 255.0) as u8;
+                    }
+                }
             }
         }
-        let yuv = YUVBuffer::from_rgb8_source(RgbSliceU8::new(&fitted, (WIDTH, HEIGHT)));
+        let yuv = YUVBuffer::from_rgb8_source(RgbSliceU8::new(&fitted, (target_w, target_h)));
         if force_idr {
             self.encoder.force_intra_frame();
         }
@@ -84,7 +158,6 @@ impl VideoEncoder {
         let nals = annexb_nals(&encoded)?;
         let mut normalized = Vec::with_capacity(encoded.len());
         for nal in nals {
-            // Match the existing Annex-B normalization: AUD and SEI are not sent.
             if matches!(nal[0] & 0x1f, 6 | 9) {
                 continue;
             }
@@ -176,12 +249,10 @@ impl VideoDecoder {
     /// limits, inconsistent dimensions, or native decoder failures.
     fn decode_inner(&mut self, annexb: &[u8]) -> Result<Option<DecodedFrame>> {
         let nals = annexb_nals(annexb)?;
-        // Subset SPS and MVC/SVC extensions must not bypass the dimension preflight.
         ensure!(
             nals.iter().all(|nal| matches!(nal[0] & 0x1f, 1 | 5..=12)),
             "unsupported H264 extension NAL"
         );
-        // Validate every SPS before forwarding any byte to the native allocator.
         for nal in &nals {
             if nal[0] & 0x1f == 7 {
                 ensure!(nal.len() <= 65536, "SPS exceeds limit");
@@ -232,12 +303,12 @@ impl VideoDecoder {
         let mut has_slice = false;
         let mut has_idr = false;
         let mut expected = None;
+        let mut active_color = YuvColorSpace::Bt601Limited;
         let mut active_pps = BTreeSet::new();
         for nal in &nals {
             if matches!(nal[0] & 0x1f, 1 | 5) {
                 has_slice = true;
                 has_idr |= nal[0] & 0x1f == 5;
-                // Only the first three Exp-Golomb fields are needed before native decoding.
                 let rbsp = unescape_prefix(&nal[1..], 64)?;
                 let mut bits = Bits::new(&rbsp);
                 bits.ue()?;
@@ -256,6 +327,7 @@ impl VideoDecoder {
                     "mixed video dimensions in access unit"
                 );
                 expected = Some((info.width, info.height));
+                active_color = info.color_space;
             }
         }
         let active_sps: BTreeSet<_> = active_pps
@@ -342,8 +414,9 @@ impl VideoDecoder {
         ensure!(
             width > 0
                 && height > 0
-                && width <= 1920
-                && height <= 1080
+                && width.max(height) <= 1920
+                && width.min(height) <= 1080
+                && width * height <= 1920 * 1080
                 && expected == Some((width, height)),
             "invalid decoded video dimensions"
         );
@@ -368,13 +441,41 @@ impl VideoDecoder {
         let mut rgba = vec![0; width * height * 4];
         for y in 0..height {
             for x in 0..width {
-                let luma = i32::from(yuv.y()[y * sy + x]) - 16;
+                let y_raw = i32::from(yuv.y()[y * sy + x]);
                 let u = i32::from(yuv.u()[(y / 2) * su + x / 2]) - 128;
                 let v = i32::from(yuv.v()[(y / 2) * sv + x / 2]) - 128;
+                let (r, g, b) = match active_color {
+                    YuvColorSpace::Bt601Limited => {
+                        let luma = y_raw - 16;
+                        (
+                            (298 * luma + 409 * v + 128) >> 8,
+                            (298 * luma - 100 * u - 208 * v + 128) >> 8,
+                            (298 * luma + 516 * u + 128) >> 8,
+                        )
+                    }
+                    YuvColorSpace::Bt601Full => (
+                        (256 * y_raw + 359 * v + 128) >> 8,
+                        (256 * y_raw - 88 * u - 183 * v + 128) >> 8,
+                        (256 * y_raw + 454 * u + 128) >> 8,
+                    ),
+                    YuvColorSpace::Bt709Limited => {
+                        let luma = y_raw - 16;
+                        (
+                            (298 * luma + 459 * v + 128) >> 8,
+                            (298 * luma - 55 * u - 136 * v + 128) >> 8,
+                            (298 * luma + 541 * u + 128) >> 8,
+                        )
+                    }
+                    YuvColorSpace::Bt709Full => (
+                        (256 * y_raw + 403 * v + 128) >> 8,
+                        (256 * y_raw - 48 * u - 120 * v + 128) >> 8,
+                        (256 * y_raw + 475 * u + 128) >> 8,
+                    ),
+                };
                 let dst = (y * width + x) * 4;
-                rgba[dst] = ((298 * luma + 409 * v + 128) >> 8).clamp(0, 255) as u8;
-                rgba[dst + 1] = ((298 * luma - 100 * u - 208 * v + 128) >> 8).clamp(0, 255) as u8;
-                rgba[dst + 2] = ((298 * luma + 516 * u + 128) >> 8).clamp(0, 255) as u8;
+                rgba[dst] = r.clamp(0, 255) as u8;
+                rgba[dst + 1] = g.clamp(0, 255) as u8;
+                rgba[dst + 2] = b.clamp(0, 255) as u8;
                 rgba[dst + 3] = 255;
             }
         }
@@ -400,6 +501,7 @@ struct SpsInfo {
     id: u32,
     width: usize,
     height: usize,
+    color_space: YuvColorSpace,
 }
 
 /// Borrow NAL payloads without their Annex B start codes or trailing padding.
@@ -611,6 +713,7 @@ fn inspect_sps(nal: &[u8]) -> Result<SpsInfo> {
         crop_x = (u64::from(bits.ue()?) + u64::from(bits.ue()?)) * 2;
         crop_y = (u64::from(bits.ue()?) + u64::from(bits.ue()?)) * 2 * factor;
     }
+    let mut color_space = YuvColorSpace::Bt601Limited;
     if bits.read(1)? != 0 {
         if bits.read(1)? != 0 {
             let aspect_ratio_idc = bits.read(8)?;
@@ -625,23 +728,31 @@ fn inspect_sps(nal: &[u8]) -> Result<SpsInfo> {
         if bits.read(1)? != 0 {
             bits.read(3)?;
             let full_range = bits.read(1)? != 0;
+            let mut is_bt709 = false;
             if bits.read(1)? != 0 {
                 bits.read(8)?;
                 bits.read(8)?;
                 let matrix_coefficients = bits.read(8)?;
                 ensure!(
-                    matrix_coefficients == 5 || matrix_coefficients == 6,
+                    matches!(matrix_coefficients, 1 | 2 | 5 | 6),
                     "unsupported H264 color matrix"
                 );
+                is_bt709 = matrix_coefficients == 1;
             }
-            ensure!(!full_range, "full-range H264 is unsupported");
+            color_space = match (is_bt709, full_range) {
+                (true, true) => YuvColorSpace::Bt709Full,
+                (true, false) => YuvColorSpace::Bt709Limited,
+                (false, true) => YuvColorSpace::Bt601Full,
+                (false, false) => YuvColorSpace::Bt601Limited,
+            };
         }
     }
     let coded_width = mb_width * 16;
     let coded_height = map_height * 16 * factor;
     ensure!(
-        coded_width <= 1920
-            && coded_height <= 1088
+        coded_width.max(coded_height) <= 1920
+            && coded_width.min(coded_height) <= 1088
+            && coded_width * coded_height <= 1920 * 1088
             && crop_x < coded_width
             && crop_y < coded_height,
         "H264 coded dimensions exceed limit"
@@ -649,8 +760,17 @@ fn inspect_sps(nal: &[u8]) -> Result<SpsInfo> {
     let width = (coded_width - crop_x) as usize;
     let height = (coded_height - crop_y) as usize;
     ensure!(
-        width <= 1920 && height <= 1080,
+        width > 0
+            && height > 0
+            && width.max(height) <= 1920
+            && width.min(height) <= 1080
+            && width * height <= 1920 * 1080,
         "H264 visible dimensions exceed limit"
     );
-    Ok(SpsInfo { id, width, height })
+    Ok(SpsInfo {
+        id,
+        width,
+        height,
+        color_space,
+    })
 }
