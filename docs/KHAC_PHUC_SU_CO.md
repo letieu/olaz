@@ -37,49 +37,37 @@ Bảng tra cứu các mã lỗi trả về từ máy chủ Zalo và các vấn �
 
 ### 3.1. "Phiên đăng nhập trong session.json đã hết hạn" dù vừa đăng nhập
 
-**Đây là lỗi đã biết**, không phải phiên của bạn thật sự hết hạn: [#21](https://github.com/ctdoteam1110/ctdozlite/issues/21).
+**Đã khắc phục từ `v0.1.4+`** ([`#21`](https://github.com/ctdoteam1110/ctdozlite/issues/21)) và **gia cố thêm ở `v0.1.7`**:
 
-Nguyên nhân: ứng dụng coi **mọi lỗi mạng** (mất Wi-Fi, DNS hỏng, HTTP 404/500) là "phiên hết hạn", rồi xoá luôn `session.json`. Vì GUI gọi kiểm tra phiên ngay khi khởi động, chỉ cần mở app lúc mạng chập là bị đăng xuất.
+- Các lỗi mạng tạm thời (mất Wi-Fi, DNS chập chờn, HTTP 404/500 ở một host ứng viên) không còn tự ý xoá `session.json`, đồng thời `--logout` giữ nguyên cơ sở dữ liệu lịch sử cục bộ `accounts/<uin>_history.db`.
+- Từ `v0.1.7`, `session.json` được mã hoá cục bộ qua `session_vault` (Windows DPAPI theo user; macOS/Linux theo khóa AEAD gắn máy/người dùng). Nếu bạn chép `session.json` từ máy khác hoặc user OS khác sang, ứng dụng sẽ không giải mã được khóa phiên cũ và yêu cầu quét QR đăng nhập lại.
+- Nếu cần kiểm tra lỗi mạng thực tế, chạy `ctdozlite --gui --dev` để xem log trong Dev Inspector.
 
-**Cách giảm thiểu tạm thời:**
+### 3.2. TUI trống hoặc lỗi `HTTP 404 Not Found` trên `.zaloapp.com`
 
-1. Giữ một bản sao `session.json` ở chỗ khác sau khi đăng nhập thành công.
-2. Nếu bị đăng xuất oan, đóng app, chép bản sao trở lại, rồi mở lại khi mạng đã ổn định.
-3. Nếu vẫn bị, chạy `zalo-rust --gui --dev` để xem lỗi thật trong Dev Inspector (thường là `HTTP 404` hoặc lỗi DNS, không phải `600`).
+**Đã khắc phục từ `v0.1.4+`** ([`#22`](https://github.com/ctdoteam1110/ctdozlite/issues/22), [`#27`](https://github.com/ctdoteam1110/ctdozlite/issues/27)) nhờ danh sách host chuẩn hoá và tự động failover trong `src/endpoints.rs`.
 
-Đăng xuất bằng `--logout` hiện **xoá luôn lịch sử cục bộ** `zalo_history.db`. Sao lưu file này trước khi đăng xuất nếu muốn giữ lịch sử.
+Nếu bạn gặp lỗi do tệp `session.json` quá cũ từ các bản `v0.1.2` trở về trước (hiện từ `v0.1.7` `session.json` cũng đã được mã hoá qua `session_vault`), hãy đăng nhập lại bằng `ctdozlite --logout` rồi quét QR mới để tạo lại bản đồ domain chuẩn `.chat.zalo.me` sạch sẽ.
 
-### 3.2. TUI trống, báo `HTTP 404 Not Found from https://tt-friend-wpa.zaloapp.com/...`
+### 3.3. Dùng nhiều tài khoản trên cùng một máy
 
-**Đây là lỗi đã biết**: [#22](https://github.com/ctdoteam1110/ctdozlite/issues/22).
+Từ `v0.1.6`–`v0.1.7`, bạn có thể thêm và chuyển đổi nhiều tài khoản ngay trong **cùng một cửa sổ GUI** (bộ chọn tài khoản ở thanh bên): mỗi tài khoản được cô lập bằng `accounts/<uin>_history.db` (SQLite v8 khóa `owner_uin` trong `storage_meta`), `accounts/<uin>_threads.json` (summary-only) và `AppSettings` riêng.
 
-Nguyên nhân: địa chỉ API bạn bè bị ghi đè bằng tên miền cũ `.zaloapp.com`; tên miền đúng là `.chat.zalo.me`. Địa chỉ sai được lưu vào `session.json` nên lần mở sau vẫn lỗi.
-
-**Cách sửa tạm thời:** mở `session.json` trong thư mục dữ liệu (xem bằng `ctdozlite --print-data-dir`), tìm khối `"domains"` và sửa hai dòng sau thành:
-
-```json
-"friend": "https://tt-friend-wpa.chat.zalo.me",
-"profile": "https://tt-profile-wpa.chat.zalo.me"
-```
-
-Lưu file rồi mở lại ứng dụng. Lưu ý: ứng dụng có thể ghi đè lại khi đăng nhập mới. Đăng nhập lại từ đầu (xoá `session.json`) cũng là cách tạm thời khác.
-
-### 3.3. Chạy nhiều tài khoản bị đăng xuất lẫn nhau
-
-Ứng dụng lưu `session.json`, `zalo_history.db` và `app_settings.json` **theo thư mục hiện tại**. Hai cửa sổ chạy trong cùng thư mục sẽ ghi đè phiên của nhau.
-
-**Cách làm đúng:** mỗi tài khoản một thư mục riêng.
+Nếu muốn mở **hai cửa sổ chạy song song** hai tài khoản cùng lúc (vì cơ chế `Single-Instance` khóa theo thư mục dữ liệu), hãy dùng `--profile <TÊN>` hoặc `--data-dir <ĐƯỜNG_DẪN>`:
 
 ```bash
-mkdir -p ~/zalo-work && cd ~/zalo-work && /đường/dẫn/zalo-rust --gui
+ctdozlite --profile work --gui
+# hoặc chỉ định thư mục riêng:
+ctdozlite --data-dir ~/zalo-work --gui
 ```
 
-Không chạy từ thư mục không có quyền ghi (ví dụ `C:\Program Files`) — phiên sẽ không được lưu.
+Không chạy từ thư mục không có quyền ghi (ví dụ `C:\Program Files`) — ứng dụng sẽ kích hoạt thư mục dự phòng hoặc báo lỗi ghi phiên.
 
 ### 3.4. Đóng app xong mở lại phải quét QR
 
-Kiểm tra ba điểm:
+Kiểm tra bốn điểm:
 
-1. Thư mục làm việc có quyền ghi không (mục 3.3).
-2. Có đang chạy từ thư mục khác so với lần đăng nhập không.
-3. Có dính lỗi [#21](https://github.com/ctdoteam1110/ctdozlite/issues/21) không — xem mục 3.1.
+1. Thư mục dữ liệu (xem bằng `ctdozlite --print-data-dir`) có quyền ghi hay không.
+2. Có đang chạy kèm `--profile` hoặc `--data-dir` khác so với lần đăng nhập trước không.
+3. Có chép `session.json` từ máy khác / tài khoản OS khác sang không (`session_vault` từ `v0.1.7` không cho phép phát lại phiên chép từ máy khác).
+4. Trên điện thoại Zalo (*Cài đặt → Tài khoản và bảo mật → Lịch sử đăng nhập*), phiên máy tính trước đó còn hiệu lực hay đã bị đăng xuất thủ công.

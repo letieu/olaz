@@ -49,11 +49,11 @@ Trên macOS và Linux, mở app từ menu ứng dụng hay từ terminal ở b�
 
 ### 2.1. Đăng nhập
 1. Chạy `./target/release/ctdozlite --gui`.
-2. Mở ứng dụng Zalo trên điện thoại, quét mã QR hiển thị trên màn hình và bấm **Đăng nhập**.
-3. Sau khi xác nhận, phiên làm việc được lưu vào `session.json`. Ở những lần mở tiếp theo, ứng dụng tự nạp lại phiên này mà không cần quét lại mã QR.
+2. Mở ứng dụng Zalo trên điện thoại, quét mã QR hiển thị trên màn hình và bấm **Đăng nhập**. Khi mã QR hết hạn (180s), ứng dụng tự động làm mờ mã để tránh quét nhầm và cho phép tạo mã mới.
+3. Sau khi xác nhận, phiên làm việc được mã hoá và lưu vào `session.json` (bảo vệ bằng `session_vault` từ `v0.1.7`: Windows DPAPI; khóa theo máy/người dùng trên macOS/Linux). Ở những lần mở tiếp theo, ứng dụng tự nạp lại phiên này mà không cần quét lại mã QR.
 
 ### 2.2. Nhắn tin & Gợi ý Sticker tự động
-- **Tìm kiếm và lọc hội thoại:** Sử dụng ô tìm kiếm phía trên danh sách bên trái (hỗ trợ tìm tiếng Việt không dấu) hoặc lọc theo các tab *Tất cả*, *Cá nhân*, *Nhóm*.
+- **Tìm kiếm, hộp thư Ưu tiên / Khác & tắt thông báo 2 chiều:** Sử dụng ô tìm kiếm phía trên danh sách bên trái (hỗ trợ tìm tiếng Việt không dấu), lọc theo tab *Tất cả*, *Ưu tiên*, *Khác* (`#260`), *Cá nhân*, *Nhóm*, và đồng bộ trạng thái tắt thông báo hai chiều với Zalo PC (`#269`).
 - **Gợi ý nhãn dán khi đang gõ:**
   - Khi nhập từ khóa hoặc cụm từ ngắn trong ô chat (`xin chào`, `cảm ơn`, `ok`, `haha`, `buồn`, `khóc`, `nhớ`, `cố lên`, `mệt quá`, `đi chơi`, `trà sữa`...), ứng dụng tự động truy vấn API sticker của Zalo và hiển thị dải gợi ý phía trên khung soạn thảo.
   - Bấm trực tiếp vào sticker để gửi, hoặc dùng phím mũi tên `↑` để chọn lên thanh gợi ý, `←` / `→` để di chuyển, `Enter` để gửi và `Esc` để đóng.
@@ -65,13 +65,13 @@ Trên macOS và Linux, mở app từ menu ứng dụng hay từ terminal ở b�
 - **Tương tác trên tin nhắn:**
   - Rê chuột lên bong bóng tin nhắn để dùng nhanh nút **Thả tim (`❤️`)**, **Trả lời**, **Chuyển tiếp** hoặc mở menu mở rộng (`...`).
   - Nhấp chuột phải vào bong bóng tin nhắn để chọn đầy đủ cảm xúc (reaction), trả lời trích dẫn, chuyển tiếp, sao chép nội dung, ghim, đánh dấu sao, thu hồi tin nhắn với mọi người hoặc xóa ở phía cá nhân.
-  - Hỗ trợ dán ảnh trực tiếp từ clipboard (`Ctrl+V` / `Cmd+V`), xem trước tài liệu (PDF/DOCX/XLSX/PPTX/CSV), bình chọn nhóm (Group Polls) và mở trình duyệt ảnh toàn hội thoại (`ImageViewerModal`).
+  - Hỗ trợ dán ảnh trực tiếp từ clipboard (`Ctrl+V` trên Windows/Linux, `Cmd+V` & `NSImage` trên macOS `#273`), xem trước 40+ định dạng tài liệu (PDF/SVG/Office/tệp nén/mã nguồn), lưu tệp đúng thư mục `download_dir` (`#275`), thẻ OA `ZInstant`, bình chọn nhóm (Group Polls) và mở trình duyệt ảnh toàn hội thoại (`ImageViewerModal`).
 
 ### 2.3. Bảo mật PIN 4 số, Đa tài khoản, Khay hệ thống & Bộ nhớ
 - **Khóa ứng dụng (App Lock PIN4):** Bật trong **Cài đặt → Quyền riêng tư** (hoặc modal thiết lập nhanh), hỗ trợ khóa tức thì bằng phím tắt `Ctrl+L` / nút ổ khóa trên thanh tiêu đề, tự động khóa khi không tương tác hoặc ngủ máy, ẩn nội dung thông báo và cách ly cuộc gọi khi đang khóa.
 - **Quản lý bộ nhớ 3 tầng (Storage Manager):** Mở trong **Cài đặt → Lưu trữ** để xem dung lượng dữ liệu gốc, media, cache, dọn dẹp hoặc di chuyển thư mục lưu trữ.
-- **Đa tài khoản (Multi-Account Switcher):** Quản lý và chuyển đổi tức thì giữa các tài khoản đã đăng nhập mà không lẫn DB/cache.
-- **Thu gọn xuống khay hệ thống (Close-to-Tray):** Bật trong Cài đặt trên Windows (`#213`) hoặc Linux X11 (`#166`).
+- **Đa tài khoản (Multi-Account Switcher):** Quản lý và chuyển đổi tức thì giữa các tài khoản đã đăng nhập với cơ sở dữ liệu SQLite v8 khóa theo UIN (`storage_meta`), snapshot JSON summary-only (`accounts/<uin>_threads.json`) và cài đặt ghim/nhãn riêng biệt.
+- **Thu gọn xuống khay hệ thống (Close-to-Tray) & Kênh Beta:** Bật Close-to-Tray trong Cài đặt trên Windows (`#213`) hoặc Linux X11 (`#166`). Trong **Cài đặt → Thông tin**, có thể bật tùy chọn **Nhận bản cập nhật thử nghiệm (Beta / Pre-release)** ngoài kênh ổn định mặc định.
 
 ### 2.4. Gọi thoại và gọi video 1-1
 - Trong cuộc trò chuyện cá nhân, bấm biểu tượng điện thoại hoặc máy quay ở góc phải thanh tiêu đề hội thoại để bắt đầu cuộc gọi.

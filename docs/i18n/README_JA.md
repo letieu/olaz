@@ -16,6 +16,14 @@ ElectronやChromiumを一切使わず、純**Rust**（`eframe`/`egui` + `ratatui
 
 ---
 
+## v0.1.7 の主な新機能
+
+- **純Rust製 Phone Sync V2 ([#274](https://github.com/ctdoteam1110/ctdozlite/pull/274) · `#274`):** モバイル履歴同期 iOS Sync V2 を純 Rust 実装（`@Keinamvy`）、デフォルトで Wasmtime 不要に。
+- **macOS `Cmd+V` & `NSImage` 貼り付け対応 ([#273](https://github.com/ctdoteam1110/ctdozlite/pull/273) · `#273`):** `Cmd+V` ショートカットおよびスクリーンショット画像の直接貼り付けに対応（`@NguyenThoaizippro`）。
+- **通知オフ双方向同期＆保存先フォルダ対応 ([#269](https://github.com/ctdoteam1110/ctdozlite/pull/269) · `#269`, [#275](https://github.com/ctdoteam1110/ctdozlite/pull/275) · `#275`):** Zalo PC とのミュート双方向同期および `download_dir` への正確な保存に対応（`@thanhtrieunguyen`）。
+- **`session_vault` 暗号化 & SQLite v8 マルチアカウント分離:** ローカル `session.json` の暗号化（Windows DPAPI / macOS・Linux マシン+ユーザー鍵）、`storage_meta` による `owner_uin` 検証、重複・誤送信者レコード整理、サマリー専用 `accounts/<uin>_threads.json`、アカウント別設定分離。
+- **メモリ ~97 MB・40+形式プレビュー・UI改善:** Working Set 圧縮（`src/mem_compact.rs`）、PDF（`hayro`）・SVG（`resvg`）・Office/アーカイブ/コードの組み込みプレビュー、期限切れ QR の自動ぼかし、OA `ZInstant` カード強化。
+
 ## ⚡ パフォーマンス比較 (`v0.1.7`)
 
 | 指標 (Windows 11, `--release`) | 公式 Electron 版 | `ctdozlite` (Rust Native) |
@@ -71,7 +79,7 @@ CMAKE_POLICY_VERSION_MINIMUM=3.5 cargo build --release --locked --bin ctdozlite
 ![セキュリティ警告 — セッション鍵とローカルデータ保護](../assets/security-ja.svg)
 
 > [!CAUTION]
-> - **セッション鍵の厳重管理 ([`SESSION_SECURITY.md`](../../SESSION_SECURITY.md)):** `session.json` には再認証なしでアカウントへアクセスできる `zpw_sek` / `zpw_enk` が含まれます。`session.json`、`*.db`、`app_settings.json`、`*.log` を**絶対に共有・Issue添付・Gitコミットしないでください**。漏洩時はスマホ版 Zalo から直ちにセッションを解除してください。
+> - **セッション鍵の厳重管理 ([`SESSION_SECURITY.md`](../../SESSION_SECURITY.md)):** `session.json`（`v0.1.7` より `session_vault` により暗号化保存 — Windows DPAPI / macOS・Linux 環境鍵）には再認証なしでアカウントへアクセスできる `zpw_sek` / `zpw_enk` が含まれます。`session.json`、`*.db`、`app_settings.json`、`*.log` を**絶対に共有・Issue添付・Gitコミットしないでください**。漏洩時はスマホ版 Zalo から直ちにセッションを解除してください。
 > - **ローカルファースト設計:** デフォルトの通信先は公式 Zalo サーバーのみです。**AIアシスタント**や **Telegram ブリッジ**をご自身で有効化した場合に限り、指定先へデータが送信されます。
 
 ---
@@ -83,7 +91,7 @@ CMAKE_POLICY_VERSION_MINIMUM=3.5 cargo build --release --locked --bin ctdozlite
 | **TIPC1110** | [@TIPC1110](https://github.com/TIPC1110) | コア設計、VoIPエンジン、`egui` 基盤、連絡先/フィード、PINロック、3層ストレージ管理、リリース |
 | **Đỗ Trung Thành** | [@thanhdo1110](https://github.com/thanhdo1110) | モジュラーGUI、Atom One Dark、MCP/REST API、予約送信、自動更新、25件以上のIssue修正 |
 | **Thuong Tin** | [@thuongtin](https://github.com/thuongtin) | 10件のPR: `--data-dir`、macOSヘルパー、アトミック保存、メディアキャッシュ、メッセージID重複排除 |
-| **コミュニティ主要貢献者** | [@cuongdm75](https://github.com/cuongdm75) · [@Fin12n](https://github.com/Fin12n) · [@hoanglong149](https://github.com/hoanglong149) · [@ngxccc](https://github.com/ngxccc) · [@TraiNguyenVan](https://github.com/TraiNguyenVan) · [@ducseul](https://github.com/ducseul) · [@gr219](https://github.com/gr219) · [@GrootTheDeveloper](https://github.com/GrootTheDeveloper) · [@minhngoc2512](https://github.com/minhngoc2512) · [@Leoaxo098](https://github.com/Leoaxo098) · [@ziq3](https://github.com/ziq3) | Wasmtime Sync V2、TUI LLMエージェント、Telegram連携、ファイルカード/転送、Linux IME、マルチアカウント、トレイ、Twemoji＆投票 |
+| **コミュニティ主要貢献者** | [@cuongdm75](https://github.com/cuongdm75) · [@Fin12n](https://github.com/Fin12n) · [@hoanglong149](https://github.com/hoanglong149) · [@ngxccc](https://github.com/ngxccc) · [@TraiNguyenVan](https://github.com/TraiNguyenVan) · [@ducseul](https://github.com/ducseul) · [@gr219](https://github.com/gr219) · [@GrootTheDeveloper](https://github.com/GrootTheDeveloper) · [@minhngoc2512](https://github.com/minhngoc2512) · [@Leoaxo098](https://github.com/Leoaxo098) · [@ziq3](https://github.com/ziq3) · [@NamGTitm](https://github.com/NamGTitm) · [@Keinamvy](https://github.com/Keinamvy) · [@NguyenThoaizippro](https://github.com/NguyenThoaizippro) · [@thanhtrieunguyen](https://github.com/thanhtrieunguyen) | 純Rust Sync V2（`#274`）、macOS `Cmd+V`/`NSImage`（`#273`）、ミュート同期＆`download_dir`（`#269`, `#275`）、Sync V2 / TUI LLMエージェント / Telegram連携（`@hoanglong149`）、ファイルカード/転送、Linux IME、マルチアカウント、トレイ、Twemoji＆投票 |
 
 👉 全 **117名以上の貢献者一覧**: **[Contributors Wall](https://ctdozlite.ctdo.net/contributors.html)**。
 

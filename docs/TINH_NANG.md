@@ -2,7 +2,7 @@
 
 Trang này cho biết **cái gì đang chạy, cái gì chạy một phần, cái gì chưa có** — để bạn không mất thời gian báo lại những lỗi đã biết.
 
-> **Kiểm chứng trên nhánh `main` (v0.1.4).** Bảng này được cập nhật mỗi lần release.
+> **Kiểm chứng trên nhánh `main` (v0.1.7).** Bảng này được cập nhật mỗi lần release.
 > Nếu bạn đang dùng bản build cũ hơn, một số dòng có thể đã khác.
 
 ## Cách đọc
@@ -23,11 +23,11 @@ Cột **Issue** trỏ tới nơi đang theo dõi. Nếu issue đã đóng, tính
 
 | Tính năng | Trạng thái | Ghi chú | Issue |
 |---|---|---|---|
-| Đăng nhập bằng mã QR | ✅ | Quét bằng app Zalo trên điện thoại | |
+| Đăng nhập bằng mã QR | ✅ | Quét bằng app Zalo trên điện thoại; tự làm mờ mã QR khi hết hạn (180s) để tránh quét nhầm | |
 | Đăng nhập bằng số điện thoại + mật khẩu | ✅ | `--phone`, `--pass` | |
-| Tự khôi phục phiên từ `session.json` | ✅ | Giữ nguyên phiên khi gặp lỗi mạng / HTTP 404 tạm thời; tự failover qua nhiều host ứng viên | [#21](https://github.com/ctdoteam1110/ctdozlite/issues/21), [#27](https://github.com/ctdoteam1110/ctdozlite/issues/27) |
-| Đăng xuất | ✅ | Chỉ xoá phiên xác thực, giữ nguyên lịch sử cục bộ `zalo_history.db` | [#21](https://github.com/ctdoteam1110/ctdozlite/issues/21) |
-| Nhiều tài khoản / thư mục dữ liệu riêng | ✅ | Hỗ trợ chuyển đổi đa tài khoản trong GUI, `--data-dir <PATH>`, `--profile <NAME>` hoặc `CTDOZLITE_DATA_DIR` | [#30](https://github.com/ctdoteam1110/ctdozlite/issues/30) |
+| Tự khôi phục phiên từ `session.json` | ✅ | Mã hoá cục bộ qua `session_vault` (Windows DPAPI; macOS/Linux theo máy/user), giữ nguyên phiên khi lỗi mạng/404 tạm thời và tự failover qua nhiều host | [#21](https://github.com/ctdoteam1110/ctdozlite/issues/21), [#27](https://github.com/ctdoteam1110/ctdozlite/issues/27) |
+| Đăng xuất | ✅ | Chỉ xoá phiên xác thực, giữ nguyên lịch sử cục bộ `accounts/<uin>_history.db` | [#21](https://github.com/ctdoteam1110/ctdozlite/issues/21) |
+| Nhiều tài khoản / thư mục dữ liệu riêng | ✅ | Cô lập hoàn toàn SQLite v8 (`storage_meta` khóa theo UIN), snapshot summary-only `accounts/<uin>_threads.json`, cấu hình ghim/nhãn/thư mục theo tài khoản và phạm vi `(account, epoch)` | [#30](https://github.com/ctdoteam1110/ctdozlite/issues/30) |
 | Khóa ứng dụng PIN 4 số (App Lock) | ✅ | Khóa nhanh `Ctrl+L`, modal thiết lập nhanh, tự khóa idle/sleep, ẩn thông báo & cách ly cuộc gọi khi khóa | [#110](https://github.com/ctdoteam1110/ctdozlite/issues/110), [#211](https://github.com/ctdoteam1110/ctdozlite/issues/211) |
 | Chặn mở trùng cửa sổ (Single-Instance) | ✅ | Đã hỗ trợ theo thư mục dữ liệu trên Linux/macOS (`PR #182`); Windows (khóa file + sự kiện hiển thị cửa sổ) mới bổ sung, ít được kiểm thử thực tế | [#182](https://github.com/ctdoteam1110/ctdozlite/pull/182) |
 
@@ -48,9 +48,10 @@ Cột **Issue** trỏ tới nơi đang theo dõi. Nếu issue đã đóng, tính
 | Ghim / đánh dấu sao | ✅ | Lưu trữ bền vững trong SQLite, sắp xếp mới nhất trước | [#9](https://github.com/ctdoteam1110/ctdozlite/issues/9) |
 | Hẹn giờ gửi tin nhắn & Nhắc hẹn | ✅ | Bấm nút `🕒` cạnh ô nhập tin nhắn; hỗ trợ mốc nhanh (`+15m`, `+1h`, `18:00`, `08:00 mai`) và giờ tùy chỉnh | [#38](https://github.com/ctdoteam1110/ctdozlite/issues/38), [#24](https://github.com/ctdoteam1110/ctdozlite/issues/24) |
 | Gửi nhiều ảnh / Album lưới & Giữ tỷ lệ khi tải | ✅ | Gom album 2–3 cột; lưu `media_size` vào SQLite giữ khung đúng tỷ lệ tránh nhảy cuộn | [#127](https://github.com/ctdoteam1110/ctdozlite/pull/127), [#192](https://github.com/ctdoteam1110/ctdozlite/pull/192) |
-| Xem trước tài liệu & Lưu media về `Downloads` | ✅ | Xem trực tiếp PDF/DOCX/XLSX/PPTX/CSV (`doc_preview.rs`), duyệt ảnh hội thoại (`ImageViewerModal`) & lưu nhanh vào `Downloads` | [#167](https://github.com/ctdoteam1110/ctdozlite/pull/167), [#177](https://github.com/ctdoteam1110/ctdozlite/pull/177) |
+| Xem trước tài liệu & Lưu media về `download_dir` | ✅ | Xem trực tiếp 40+ định dạng thuần Rust (PDF `hayro`, SVG `resvg`, Office/tệp nén/mã nguồn), duyệt ảnh hội thoại (`ImageViewerModal`) & lưu đúng thư mục tải (`download_dir`) | [#167](https://github.com/ctdoteam1110/ctdozlite/pull/167), [#177](https://github.com/ctdoteam1110/ctdozlite/pull/177), [#275](https://github.com/ctdoteam1110/ctdozlite/pull/275) |
 | Gửi sticker, Twemoji & Open Sans | ✅ | Có kho sticker + `custom_stickers.json` + emoji màu Twemoji (`twemoji72.pack`) & font Open Sans | [#7](https://github.com/ctdoteam1110/ctdozlite/issues/7), [#189](https://github.com/ctdoteam1110/ctdozlite/pull/189) |
-| Dán ảnh trực tiếp (`Ctrl+V` / `Cmd+V`) | ✅ | Đã hỗ trợ trên Windows, macOS và Linux (Clipboard DIB / `vendor/egui-winit`) | [#165](https://github.com/ctdoteam1110/ctdozlite/pull/165) |
+| Dán ảnh trực tiếp (`Ctrl+V` / `Cmd+V`) | ✅ | Đã hỗ trợ đầy đủ trên Windows, Linux và macOS (Clipboard DIB / `NSImage` + phím tắt `Cmd+V`) | [#165](https://github.com/ctdoteam1110/ctdozlite/pull/165), [#273](https://github.com/ctdoteam1110/ctdozlite/pull/273) |
+| Thẻ OA (`ZInstant`), Business Box & Bản đồ vị trí | ✅ | Hiển thị hero banner, badge, nút CTA/mở OA từ Business Box và xem bản đồ vị trí gửi trong chat | [#253](https://github.com/ctdoteam1110/ctdozlite/pull/253) |
 | Xem trước liên kết (OpenGraph) | ✅ | | |
 | Tin nhắn thoại | ⛔ | Chưa ghi âm và gửi được tin nhắn thoại | |
 | Chỉnh sửa tin nhắn đã gửi | ⛔ | | |
@@ -63,11 +64,11 @@ Cột **Issue** trỏ tới nơi đang theo dõi. Nếu issue đã đóng, tính
 |---|---|---|---|
 | Danh sách hội thoại (bạn bè, nhóm, Cloud của tôi) | ✅ | Tự động thử qua danh sách host dự phòng khi một domain trả 404/lỗi mạng | [#22](https://github.com/ctdoteam1110/ctdozlite/issues/22), [#27](https://github.com/ctdoteam1110/ctdozlite/issues/27) |
 | Tên nhóm và ảnh đại diện nhóm | ✅ | Đồng bộ đầy đủ qua `getAllGroups` + `getGroupInfo` | [#8](https://github.com/ctdoteam1110/ctdozlite/issues/8) |
-| Quản lý hội thoại (Ghim / Tắt thông báo / Ẩn / Xoá lịch sử) | ✅ | Chuột phải vào hội thoại ở danh sách bên trái | [#5](https://github.com/ctdoteam1110/ctdozlite/issues/5), [#24](https://github.com/ctdoteam1110/ctdozlite/issues/24) |
+| Quản lý hội thoại (Ghim / Tắt thông báo / Hộp thư Ưu tiên-Khác / Xoá lịch sử) | ✅ | Đồng bộ tắt thông báo 2 chiều theo Zalo PC (`#269`), đồng bộ hộp thư Ưu tiên / Khác (`#260`) & menu chuột phải | [#5](https://github.com/ctdoteam1110/ctdozlite/issues/5), [#260](https://github.com/ctdoteam1110/ctdozlite/pull/260), [#269](https://github.com/ctdoteam1110/ctdozlite/pull/269) |
 | Nhận tin nhắn mới theo thời gian thực | ✅ | Polling trong worker + WebSocket | [#28](https://github.com/ctdoteam1110/ctdozlite/issues/28) |
-| Tìm kiếm hội thoại & nội dung tin nhắn | ✅ | Tìm không dấu theo tên hội thoại và nội dung tin nhắn trong `zalo_history.db` | [#5](https://github.com/ctdoteam1110/ctdozlite/issues/5) |
-| Lưu lịch sử cục bộ (SQLite WAL) & Quản lý bộ nhớ 3 tầng | ✅ | `accounts/<uin>_history.db` + quét/dọn/di chuyển root dữ liệu an toàn (`storage_manager.rs`) | |
-| Đồng bộ lịch sử cũ (Dual Sync V2/V1) | ✅ | Thử iOS Sync V2 (`cmd 590` via Wasmtime `libzproto_wasm`) trước 5,5s, tự động fallback sang Android Sync V1 (`cmd 12000`), hỗ trợ nhập lịch sử từ Zalo PC | [#155](https://github.com/ctdoteam1110/ctdozlite/issues/155), [#200](https://github.com/ctdoteam1110/ctdozlite/issues/200) |
+| Tìm kiếm hội thoại & nội dung tin nhắn | ✅ | Tìm không dấu theo tên hội thoại và nội dung tin nhắn trong `accounts/<uin>_history.db` | [#5](https://github.com/ctdoteam1110/ctdozlite/issues/5) |
+| Lưu lịch sử cục bộ (SQLite WAL v8) & Quản lý bộ nhớ 3 tầng | ✅ | `accounts/<uin>_history.db` (`storage_meta` + khử trùng `cli_msg_id`), JSON summary-only `accounts/<uin>_threads.json` & dọn/di chuyển root dữ liệu an toàn (`storage_manager.rs`) | |
+| Đồng bộ lịch sử cũ (Pure-Rust Dual Sync V2/V1) | ✅ | Giải mã & đồng bộ Pure-Rust iOS Sync V2 (`#274` qua `sync_v2_crypto.rs`/`sync_proto.rs`/`sync_state.rs`; Wasmtime tùy chọn qua `--features wasm-zproto`), tự fallback Android Sync V1 (`cmd 12000`) & hỗ trợ nhập bản sao lưu Zalo Desktop V2 ([hướng dẫn](HUONG_DAN_SAO_LUU_ZALO.md)) | [#155](https://github.com/ctdoteam1110/ctdozlite/issues/155), [#274](https://github.com/ctdoteam1110/ctdozlite/pull/274) |
 | Nút "Làm mới hội thoại" | ✅ | Làm mới danh sách bạn bè, nhóm, tin nhắn mới và hiển thị rõ trạng thái / lỗi nếu có | [#23](https://github.com/ctdoteam1110/ctdozlite/issues/23) |
 | Nhập (Migrate) lịch sử từ máy/thư mục khác | ✅ | **Cài đặt → Đồng bộ tin nhắn → Chọn file hoặc thư mục để nhập** (hỗ trợ `.db`/`.sqlite` và `.json`/`.jsonl`) | [#9](https://github.com/ctdoteam1110/ctdozlite/issues/9) |
 
@@ -118,7 +119,8 @@ Cột **Issue** trỏ tới nơi đang theo dõi. Nếu issue đã đóng, tính
 | Hiển thị tiếng Việt và tiếng Trung (CJK) | ✅ | Tự nạp font hệ thống đa ngôn ngữ + fallback Noto Sans CJK | [#6](https://github.com/ctdoteam1110/ctdozlite/issues/6), [#5](https://github.com/ctdoteam1110/ctdozlite/issues/5) |
 | Khay hệ thống (System Tray & Close-to-Tray) | 🟡 | Đầy đủ trên Windows (`PR #213`) & Linux X11 (`ksni`, Wayland tự thoát khi đóng `PR #207`); macOS chưa có icon menu bar riêng | [#213](https://github.com/ctdoteam1110/ctdozlite/pull/213), [#207](https://github.com/ctdoteam1110/ctdozlite/pull/207) |
 | Thông báo hệ điều hành & Corner Popup | ✅ | Corner popup tùy chỉnh chỉ bật trên Windows (`PR #208`); Linux/macOS dùng thông báo gốc OS, ẩn nội dung khi khóa PIN4 | [#208](https://github.com/ctdoteam1110/ctdozlite/pull/208) |
-| Tự động kiểm tra & cập nhật phiên bản mới | ✅ | Kiểm tra qua GitHub Releases & `latest.json` kèm xác thực SHA-256 trước khi cài đặt | [#12](https://github.com/ctdoteam1110/ctdozlite/issues/12), [#29](https://github.com/ctdoteam1110/ctdozlite/issues/29) |
+| Tối ưu RAM (`mem_compact.rs`) | ✅ | Working Set ~97 MB trên Windows 11 (`v0.1.7`), tiết kiệm >94% so với Electron | |
+| Tự động kiểm tra & cập nhật phiên bản mới | ✅ | Kiểm tra qua GitHub Releases & `latest.json` kèm xác thực SHA-256; hỗ trợ bật tùy chọn **Kênh Beta / Pre-release** trong **Cài đặt → Thông tin** | [#12](https://github.com/ctdoteam1110/ctdozlite/issues/12), [#29](https://github.com/ctdoteam1110/ctdozlite/issues/29) |
 | Đóng gói đa nền tảng Desktop (Windows / macOS / Linux) | ✅ | `.exe` (setup + portable), `.dmg` (Apple Silicon + Intel + Universal), `.deb`/`.rpm`/`.AppImage`/`.tar.gz` + Legacy `glibc 2.31` | |
 | iOS (Sắp có) | 🟡 | Hoạt động dưới dạng phiên phụ (`zpw_type=30`), sẽ phát hành gói `.ipa` trong bản cập nhật tới | |
 

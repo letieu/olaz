@@ -16,6 +16,14 @@ A lightweight, pure **Rust** Zalo Desktop client (`eframe`/`egui` + `ratatui`) c
 
 ---
 
+## What's New in v0.1.7
+
+- **Pure-Rust Phone Sync V2 ([#274](https://github.com/ctdoteam1110/ctdozlite/pull/274) · `#274`):** Native Rust iOS Sync V2 decryption & message sync (`@Keinamvy`), dropping the default Wasmtime dependency.
+- **macOS `Cmd+V` & `NSImage` Clipboard Fix ([#273](https://github.com/ctdoteam1110/ctdozlite/pull/273) · `#273`):** Seamless `Cmd+V` shortcut and screenshot/pasteboard image pasting on macOS (`@NguyenThoaizippro`).
+- **2-Way Mute Sync & Accurate Downloads ([#269](https://github.com/ctdoteam1110/ctdozlite/pull/269) · `#269`, [#275](https://github.com/ctdoteam1110/ctdozlite/pull/275) · `#275`):** Zalo PC 2-way conversation mute sync and saving downloads into the configured `download_dir` (`@thanhtrieunguyen`).
+- **`session_vault` Encryption & SQLite v8 Multi-Account Isolation:** Encrypts `session.json` at rest (Windows DPAPI; machine/user-bound AEAD on macOS/Linux), binds `accounts/<uin>_history.db` to `owner_uin` via `storage_meta`, cleans duplicate/mismatched sender rows, switches `accounts/<uin>_threads.json` to summary-only, and isolates per-account settings.
+- **~97 MB RAM, 40+ Format Preview & UI Polish:** Working set compaction (`src/mem_compact.rs`), built-in PDF (`hayro`), SVG (`resvg`), Office/Archive/Code previews, automatic blur on expired login QR codes, and richer OA `ZInstant` cards.
+
 ## ⚡ Performance Snapshot (`v0.1.7`)
 
 | Metric (Windows 11, `--release`) | Official Electron Client | `ctdozlite` (Rust Native) |
@@ -72,7 +80,7 @@ CMAKE_POLICY_VERSION_MINIMUM=3.5 cargo build --release --locked --bin ctdozlite
 ![Security Warning — Session Credentials & Privacy](../assets/security-en.svg)
 
 > [!CAUTION]
-> - **Protect [`SESSION_SECURITY.md`](../../SESSION_SECURITY.md):** `session.json` stores live tokens (`zpw_sek`, `zpw_enk`, IMEI) granting immediate session access. **Never share, attach to Issues, or commit** `session.json`, `*.db`, `app_settings.json`, or `*.log`. If exposed, revoke the session immediately from Zalo Mobile (*Settings → Account & Security → Login History*).
+> - **Protect [`SESSION_SECURITY.md`](../../SESSION_SECURITY.md):** `session.json` (encrypted at rest from `v0.1.7` via `session_vault` — Windows DPAPI; machine/user-bound AEAD on macOS/Linux) stores live tokens (`zpw_sek`, `zpw_enk`, IMEI) granting immediate session access. **Never share, attach to Issues, or commit** `session.json`, `*.db`, `app_settings.json`, or `*.log`. If exposed, revoke the session immediately from Zalo Mobile (*Settings → Account & Security → Login History*).
 > - **Local-First Privacy:** By default, `ctdozlite` connects only to official Zalo endpoints. Chat content is sent externally **only** if you explicitly enable the **AI Assistant** or **Telegram Bridge**.
 
 ---
@@ -84,7 +92,7 @@ CMAKE_POLICY_VERSION_MINIMUM=3.5 cargo build --release --locked --bin ctdozlite
 | **TIPC1110** | [@TIPC1110](https://github.com/TIPC1110) | Core architecture, VoIP engine, `egui` shell, Contacts/Feed, App Lock, 3-tier Storage Manager & releases |
 | **Đỗ Trung Thành** | [@thanhdo1110](https://github.com/thanhdo1110) | Modular GUI, Atom One Dark, MCP/REST API, Message Scheduler, Auto-Updater & 25+ Issue fixes |
 | **Thuong Tin** | [@thuongtin](https://github.com/thuongtin) | 10 PRs: `--data-dir`, macOS helpers, atomic session, media cache, updater, message identity & quote jump |
-| **Community Core** | [@cuongdm75](https://github.com/cuongdm75) · [@Fin12n](https://github.com/Fin12n) · [@hoanglong149](https://github.com/hoanglong149) · [@ngxccc](https://github.com/ngxccc) · [@TraiNguyenVan](https://github.com/TraiNguyenVan) · [@ducseul](https://github.com/ducseul) · [@gr219](https://github.com/gr219) · [@GrootTheDeveloper](https://github.com/GrootTheDeveloper) · [@minhngoc2512](https://github.com/minhngoc2512) · [@Leoaxo098](https://github.com/Leoaxo098) · [@ziq3](https://github.com/ziq3) | Wasmtime Sync V2, TUI LLM Agent, Telegram bridge, quote/forward/file cards, Linux IME, multi-account, Tray, Twemoji & Polls |
+| **Community Core** | [@cuongdm75](https://github.com/cuongdm75) · [@Fin12n](https://github.com/Fin12n) · [@hoanglong149](https://github.com/hoanglong149) · [@ngxccc](https://github.com/ngxccc) · [@TraiNguyenVan](https://github.com/TraiNguyenVan) · [@ducseul](https://github.com/ducseul) · [@gr219](https://github.com/gr219) · [@GrootTheDeveloper](https://github.com/GrootTheDeveloper) · [@minhngoc2512](https://github.com/minhngoc2512) · [@Leoaxo098](https://github.com/Leoaxo098) · [@ziq3](https://github.com/ziq3) · [@NamGTitm](https://github.com/NamGTitm) · [@Keinamvy](https://github.com/Keinamvy) · [@NguyenThoaizippro](https://github.com/NguyenThoaizippro) · [@thanhtrieunguyen](https://github.com/thanhtrieunguyen) | Pure-Rust Sync V2 (`#274`), macOS `Cmd+V`/`NSImage` (`#273`), mute sync & `download_dir` (`#269`, `#275`), Sync V2 / TUI LLM Agent / Telegram bridge (`@hoanglong149`), quote/forward/file cards, Linux IME, multi-account, Tray, Twemoji & Polls |
 
 👉 Full hall of fame (**117+ contributors**): **[Contributors Wall](https://ctdozlite.ctdo.net/contributors.html)**.
 

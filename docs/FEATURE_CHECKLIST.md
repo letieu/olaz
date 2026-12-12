@@ -9,16 +9,18 @@ Mọi thay đổi trước khi merge phải pass các kiểm tra tự động v�
 - [ ] Chạy toàn bộ integration & lib test suites (`cargo test --locked -j 1`) — 0 thất bại
 
 ## 2. Đăng nhập, Session, App Lock & Đa tài khoản
-- [ ] QR Login xử lý sạch race condition (`600` / `18012` cooldown), fallback PNG (`base64_png`)
-- [ ] Khởi động lại app giữ nguyên session, không bắt quét QR lại khi session còn hạn
-- [ ] Chuyển đổi / thêm tài khoản cô lập hoàn toàn DB, `threads.json`, avatar, `active_uin`
-- [ ] Đồng bộ tin nhắn từ điện thoại (iOS V2 Wasmtime & Android V1 fallback) không đè mất dữ liệu acc khác
+- [ ] QR Login xử lý sạch race condition (`600` / `18012` cooldown), fallback PNG (`base64_png`) và làm mờ QR khi hết hạn (180s)
+- [ ] Khởi động lại app giữ nguyên session, mã hoá `session.json` qua `session_vault` và không bắt quét QR lại khi session còn hạn
+- [ ] Chuyển đổi / thêm tài khoản cô lập hoàn toàn SQLite v8 (`storage_meta` theo UIN), summary-only `accounts/<uin>_threads.json`, avatar, `active_uin`, `AppSettings` và guard `(account, epoch)`
+- [ ] Đồng bộ tin nhắn từ điện thoại (Pure-Rust iOS V2 `#274` & Android V1 fallback) không đè mất dữ liệu acc khác
 - [ ] App Lock PIN 4 số (`Ctrl+L`, auto-lock idle/sleep): không rewind con trỏ ô PIN, ẩn thông báo và cách ly cuộc gọi khi khóa
 
 ## 3. Nhắn tin, Album, Media & Bộ gõ / Cuộn chuột
 - [ ] Bộ gõ tiếng Việt trên Windows (`EVKey` / `UniKey`): nhấn `Enter` 1 lần gửi ngay (không nuốt Enter như CJK IME, không bôi đen khó chịu)
 - [ ] Tốc độ cuộn chuột mượt, chỉnh được trong Cài đặt (`scroll_speed`: `0.5x`–`4.0x`) và lưu xuống đĩa
 - [ ] Gửi nhiều ảnh đồng thời hoặc cùng `media_group` gộp đúng dạng Album grid (kể cả khi `sender` display name lệch ở tin outgoing)
+- [ ] Dán ảnh clipboard `Ctrl+V` / `Cmd+V` (`NSImage` trên macOS `#273`), xem trước 40+ định dạng (`hayro` PDF, `resvg` SVG, Office/nén/code) & lưu tệp đúng thư mục `download_dir` (`#275`)
+- [ ] Thẻ OA `ZInstant` / Business Box hiển thị đầy đủ banner, CTA và mở luồng OA; tắt thông báo đồng bộ 2 chiều theo Zalo PC (`#269`)
 - [ ] Ảnh/video/sticker/link giữ nguyên kích thước & tỷ lệ khung theo `media_size` trong lúc tải (`#192`), tin tự xóa ghi `VANISH_TOMBSTONE_JSON`
 
 ## 4. Tương tác tin nhắn & Phân loại Thread
