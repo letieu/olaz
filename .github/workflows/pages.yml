@@ -1,0 +1,73 @@
+name: Deploy GitHub Pages
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "ctdozlite_landing/**"
+      - "docs/**"
+      - "book.toml"
+      - "scripts/gen-known-issues.sh"
+      - ".github/workflows/pages.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: "pages"
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: Build landing & mdBook docs
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Pages
+        id: pages
+        uses: actions/configure-pages@v5
+
+      - name: Install mdBook
+        uses: taiki-e/install-action@v2
+        with:
+          tool: mdbook@0.5.4
+
+      - name: Generate known issues from GitHub
+        run: ./scripts/gen-known-issues.sh
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build mdBook docs
+        run: mdbook build
+        env:
+          MDBOOK_OUTPUT__HTML__SITE_URL: "${{ steps.pages.outputs.base_path }}/docs/"
+
+      - name: Assemble GitHub Pages artifact
+        run: |
+          rm -rf _site
+          mkdir -p _site/docs
+          cp -a ctdozlite_landing/. _site/
+          rm -f _site/DESIGN.md
+          cp -a book/. _site/docs/
+          touch _site/.nojekyll
+
+      - name: Upload Pages artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+
+  deploy:
+    name: Deploy to GitHub Pages
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    runs-on: ubuntu-latest
+    needs: build
+    steps:
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4
