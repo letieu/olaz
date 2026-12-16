@@ -870,7 +870,7 @@
     "type": "feat",
     "tag": "GitHub PRs (#105, #134)",
     "role": "Quote-reply, Forward link URL, Chọn thư mục tải & UI customizer",
-    "detail": "Đóng góp PR #105 & PR #134 (> 8,500 LoC): Hộp thoại chọn thư mục tải về native, tùy chỉnh giao diện trực tiếp, trả lời trích dẫn, chuyển tiếp bảo toàn URL thẻ liên kết (#88, #89).",
+    "detail": "Đóng góp PR #105 & PR #134 (> 8,500 LoC): Hộp thoại chọn thư mục tải về native, tùy chỉnh giao diện trực tiếp, trả lời trích dẫn, chuyển tiếp bảo toàn URL thẻ liên kết (#88, #89); đồng thời tham gia nghiên cứu và đóng góp phát triển MCP Server (PR #262).",
     "status": "active",
     "statusText": "Đã gộp vào main",
     "source": "GitHub ctdozlite"
@@ -916,9 +916,9 @@
     "name": "@Leoaxo098",
     "avatar": "LA",
     "type": "feat",
-    "tag": "GitHub PR (#97)",
-    "role": "Khóa ô nhập liệu khi thành viên bị giới hạn quyền nhắn tin nhóm",
-    "detail": "PR #97 & PR #129: Khóa thanh soạn thảo khi thành viên bị giới hạn quyền nhắn tin trong nhóm cộng đồng và nghiên cứu native video capture.",
+    "tag": "GitHub PR (#237, #238–#241)",
+    "role": "Nền tảng Native Video Call (#237) & khóa ô nhập nhóm hạn chế quyền",
+    "detail": "Đóng góp nền tảng native-video-ingress (PR #237) đang chạy trên main cùng chuỗi nghiên cứu kiến trúc native video capture/decoder (#238–#241), và đồng bộ phân quyền khóa ô nhập tin nhắn cho nhóm cộng đồng.",
     "status": "active",
     "statusText": "Đã gộp vào main",
     "source": "GitHub ctdozlite"
@@ -988,9 +988,9 @@
     "name": "@Trinity030-dev",
     "avatar": "TR",
     "type": "bug",
-    "tag": "GitHub Issues (#109, #117–#119, #122)",
+    "tag": "GitHub PR (#268) & Issues",
     "role": "Chuỗi báo cáo lỗi hiển thị ảnh gửi, mốc đã đọc & thông báo cũ",
-    "detail": "Báo cáo lỗi hiển thị ảnh trong tin nhắn gửi (#118), giữ nguyên trạng thái đã đọc (#119) và chặn gửi lại thông báo cũ khi mở app (#122).",
+    "detail": "Báo cáo lỗi hiển thị ảnh trong tin nhắn gửi (#118), giữ nguyên trạng thái đã đọc (#119) và chặn gửi lại thông báo cũ khi mở app (#122); đồng thời phân tích sâu các tình huống race chuyển đổi tài khoản, lưu nháp và tương tác khung chat (PR #268).",
     "status": "active",
     "statusText": "Đã khắc phục",
     "source": "GitHub ctdozlite"
@@ -1252,9 +1252,9 @@
     "name": "@ziq3",
     "avatar": "ZQ",
     "type": "bug",
-    "tag": "GitHub PR (#154)",
-    "role": "PR #154: Ngăn hiển thị lại banner reaction cũ khi khởi động app",
-    "detail": "Đóng góp PR #154 khắc phục tình trạng phát lại thông báo reaction cũ mỗi lần mở lại ứng dụng.",
+    "tag": "GitHub PR (#154, #283, #276)",
+    "role": "PR #154, #283 & #276: Chống lặp banner reaction, off-UI-thread picker & nghiên cứu SQLite nền",
+    "detail": "Đảm bảo khởi động lại không lặp lại reaction cũ từ lần đồng bộ trước (#154), đưa bộ chọn thư mục cài đặt ra khỏi UI thread (#283, phát hành ở v0.1.8) và nghiên cứu tách tìm kiếm/nhập lịch sử SQLite khỏi UI thread (#276).",
     "status": "fixing",
     "statusText": "Đang rà soát PR #154",
     "source": "GitHub ctdozlite"
@@ -1449,6 +1449,42 @@
     "detail": "Đề xuất tính năng in ảnh trực tiếp từ trình xem ảnh và khung chat kèm tùy chỉnh khổ giấy, hướng giấy, chế độ màu và xem trước WYSIWYG.",
     "status": "active",
     "statusText": "Đã có trong v0.1.8-beta",
+    "source": "GitHub ctdozlite"
+  },
+  {
+    "id": 122,
+    "name": "@teexiii",
+    "avatar": "TX",
+    "type": "feat",
+    "tag": "GitHub PR (#282, #280, #257)",
+    "role": "PR #282, #280, #257: Zoom ảnh 25%/notch, Album mosaic & phân tích 5 lỗi UX Windows",
+    "detail": "Sửa lỗi cuộn chuột trình xem ảnh đúng 25% mỗi nấc (đã đưa vào main tại cac1592), đóng góp thiết kế album ảnh mosaic kèm nút Tải tất cả chống rung viewer (#280) và phân tích nguyên nhân gốc 5 lỗi UX trên Windows (#257).",
+    "status": "active",
+    "statusText": "Đã đưa vào main",
+    "source": "GitHub ctdozlite"
+  },
+  {
+    "id": 123,
+    "name": "@bangpham9706",
+    "avatar": "BP",
+    "type": "platform",
+    "tag": "GitHub PR (#311, #312)",
+    "role": "PR #311 & #312: Giao diện Hệ thống Sáng/Tối & Thông báo D-Bus GNOME trên Linux",
+    "detail": "Đóng góp theo dõi chế độ Sáng/Tối theo hệ điều hành trên Linux (#311) và gửi thông báo trực tiếp qua D-Bus giúp GNOME gom nhóm kèm biểu tượng ứng dụng (#312).",
+    "status": "active",
+    "statusText": "Đã ghi nhận",
+    "source": "GitHub ctdozlite"
+  },
+  {
+    "id": 124,
+    "name": "@khonloi",
+    "avatar": "KL",
+    "type": "platform",
+    "tag": "GitHub PR (#293)",
+    "role": "PR #293: Cải tiến Win32 DWM & Windows 11 Snap Layouts",
+    "detail": "Đóng góp nghiên cứu & hiện thực hóa hỗ trợ Windows 11 Snap Layouts, hiệu ứng cửa sổ DWM và xử lý nháy khung đen khi chuyển tiêu điểm (#293).",
+    "status": "active",
+    "statusText": "Đã ghi nhận",
     "source": "GitHub ctdozlite"
   }
 ]
