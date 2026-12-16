@@ -491,6 +491,26 @@ pub fn format_call_init_error(err: &anyhow::Error) -> String {
     }
 }
 
+/// Wire value for `12006 /api/voicecall/conf` `isOnMic`.
+/// Official ZaloCall passes `isMute` directly (`1` = muted, `0` = mic active, `-1` = unchanged).
+pub fn conf_is_on_mic_wire_value(is_on_mic: bool) -> i64 {
+    if is_on_mic {
+        0
+    } else {
+        1
+    }
+}
+
+/// Wire value for `12098 /api/voicecall/group/broadcast` `audioState`
+/// (`1` = mic active, `0` = muted).
+pub fn group_audio_state_wire_value(is_on_mic: bool) -> i64 {
+    if is_on_mic {
+        1
+    } else {
+        0
+    }
+}
+
 async fn dispatch_send_signal_inner(s: &Session, command: i64, n: &Value) -> Result<Value> {
     // Outbound-dial lock: `401`/`416` are the only commands that create a call record server-side,
     // so refusing them here covers the GUI, `call_probe` and any future caller in one place.
@@ -648,7 +668,7 @@ async fn dispatch_send_signal_inner(s: &Session, command: i64, n: &Value) -> Res
                 "calleeId": n.get("calleeId").cloned().unwrap_or(json!("")),
                 "callId": n.get("callId").cloned().unwrap_or(json!(0)),
                 "isOnCam": n.get("isOnCam").cloned().unwrap_or(json!(0)),
-                "isOnMic": n.get("isOnMic").cloned().unwrap_or(json!(1)),
+                "isOnMic": n.get("isOnMic").cloned().unwrap_or(json!(0)),
                 "data": n.get("data").cloned().unwrap_or(json!("")),
             });
             voicecall_get(s, "/api/voicecall/conf", &body).await
@@ -3529,7 +3549,7 @@ impl CallBridge {
                                         "hostCall": host_val,
                                         "userId": self_uid32 as u64,
                                         "callState": 3,
-                                        "audioState": if is_on_mic { 1 } else { 0 },
+                                        "audioState": group_audio_state_wire_value(is_on_mic),
                                         "videoState": if is_on_cam { 1 } else { 0 },
                                         "params": ""
                                     });
@@ -3540,7 +3560,7 @@ impl CallBridge {
                                         "calleeId": pid,
                                         "callId": cid,
                                         "isOnCam": if is_on_cam { 1 } else { 0 },
-                                        "isOnMic": if is_on_mic { 1 } else { 0 },
+                                        "isOnMic": conf_is_on_mic_wire_value(is_on_mic),
                                         "data": ""
                                     });
                                     let _ = dispatch_send_signal(&s_snap, 12006, &req_12006).await;
@@ -4270,7 +4290,7 @@ impl CallBridge {
                                                         "calleeId": callee_id,
                                                         "callId": call_id,
                                                         "isOnCam": if cam_now { 1 } else { 0 },
-                                                        "isOnMic": 1,
+                                                        "isOnMic": conf_is_on_mic_wire_value(true),
                                                         "data": ""
                                                     });
                                                     let _ = dispatch_send_signal(

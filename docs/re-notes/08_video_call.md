@@ -231,3 +231,8 @@ Verified only by `cargo test` (86 passed) and `cargo check --all-targets`. The f
 5. Real camera capture + encoder instead of the synthetic NALs (the stream is still fixed SPS/PPS/IDR/P content; the 18-byte IDR is probably why the peer cannot decode it and keeps sending PLI).
 6. Audio -> video upgrade on an existing call via `12006` (not implemented; carrier unconfirmed).
 7. Re-check `CALL_NATIVE_HASH` and the UA against 26.10.20 if the server validates versions.
+
+## 1-1 Mic Mute Polarity (`12006` vs `12098`, verified `ZaloCall.exe` 26.11.12, issue `#302`)
+**Observed (x86 disassembly of `ZaloCall.exe` 26.11.12):**
+- **`12006 /api/voicecall/conf` (`isOnMic`)**: `ZCallInfoCallbackImpl::UiMuteEvent(bool isMute)` at `0x7e57e0` (`zcall/1_1/zcallinfocallbackimpl.cpp`) logs `"UiMuteEvent, %d"`, calls `PeerWrapper::mute(isMute)` (`0x7ce480`), and calls `sendOnOffMicCam(..., isOnCam=-1, isOnMic=isMute, data="")` (`0x734a20` -> `0x72fde0`) **without inverting `isMute`**. Therefore on `12006`, wire `isOnMic = 1` means **muted** and `isOnMic = 0` means **mic active** (`-1` = unchanged). (`UiOnOffCameraEvent` at `0x7e58e0` also forwards `isOnCam` directly while inverting locally with `xor bl, 1` for `stopCapture`).
+- **`12098 /api/voicecall/group/broadcast` (`audioState`)**: `ZCallInfoGroupCallbackImpl::UiMuteEvent(bool isMute)` at `0x82b820` (`zcall/group/zcallinfogroupcallbackimpl.cpp`) executes `xor al, 1` before storing `audioState`. Therefore on `12098`, wire `audioState = 1` means **mic active** and `audioState = 0` means **muted**.
