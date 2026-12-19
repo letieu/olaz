@@ -1,13 +1,13 @@
 //! One GUI process per data folder.
 //!
-//! The first GUI takes an exclusive `flock` on `ctdozlite.lock` and listens on the Unix socket
-//! `ctdozlite.sock`, both in the data folder. A second launch finds the lock held, asks the
+//! The first GUI takes an exclusive `flock` on `olaz.lock` and listens on the Unix socket
+//! `olaz.sock`, both in the data folder. A second launch finds the lock held, asks the
 //! running GUI to show its window through the socket, and exits. The TUI and headless modes
 //! take no lock: they are run on purpose from a terminal, so a running GUI must not stop them.
 //!
 //! On Windows the lock is a file opened with no share mode, so a second open fails with
 //! `ERROR_SHARING_VIOLATION` while the first holds it. The show request is an auto-reset named
-//! event (`Local\ctdozlite-show-<hash>`) created by the primary. On other targets this module
+//! event (`Local\olaz-show-<hash>`) created by the primary. On other targets this module
 //! is a no-op and every launch runs.
 
 use std::path::Path;
@@ -23,9 +23,9 @@ pub fn take_show_request() -> bool {
 /// File whose `flock` (Unix) or unshared open (Windows) marks the running GUI. The kernel
 /// releases it when the holder exits or crashes, so a file left behind never blocks the next
 /// launch.
-pub const LOCK_FILE: &str = "ctdozlite.lock";
+pub const LOCK_FILE: &str = "olaz.lock";
 /// Unix socket the running GUI listens on for "show your window" requests.
-pub const SOCKET_FILE: &str = "ctdozlite.sock";
+pub const SOCKET_FILE: &str = "olaz.sock";
 /// Request a second launch sends to the running GUI. Unix only: Windows uses the show event.
 #[cfg(unix)]
 const SHOW_REQUEST: &[u8] = b"show\n";
@@ -220,13 +220,13 @@ fn create_show_event(dir: &Path) -> usize {
     }
 }
 
-/// `Local\ctdozlite-show-<hash>` as a nul-terminated UTF-16 buffer. The hash covers the
+/// `Local\olaz-show-<hash>` as a nul-terminated UTF-16 buffer. The hash covers the
 /// canonical folder path, so every launch of the same data folder computes the same name.
 #[cfg(windows)]
 fn show_event_name(dir: &Path) -> Vec<u16> {
     let canonical = std::fs::canonicalize(dir).unwrap_or_else(|_| dir.to_path_buf());
     format!(
-        "Local\\ctdozlite-show-{:016x}",
+        "Local\\olaz-show-{:016x}",
         fnv1a(canonical.to_string_lossy().as_bytes())
     )
     .encode_utf16()
@@ -292,7 +292,7 @@ impl InstanceGuard {
         #[cfg(unix)]
         if let Some(listener) = self.listener.take() {
             let spawned = std::thread::Builder::new()
-                .name("ctdozlite-instance".into())
+                .name("olaz-instance".into())
                 .spawn(move || serve(listener, on_show));
             if let Err(err) = spawned {
                 crate::logger::log_error("single_instance::spawn_show_listener", &err.to_string());
@@ -302,7 +302,7 @@ impl InstanceGuard {
         if self.show_event != 0 {
             let event = std::mem::take(&mut self.show_event);
             let spawned = std::thread::Builder::new()
-                .name("ctdozlite-instance".into())
+                .name("olaz-instance".into())
                 .spawn(move || serve_events(event, on_show));
             if let Err(err) = spawned {
                 crate::logger::log_error("single_instance::spawn_show_listener", &err.to_string());

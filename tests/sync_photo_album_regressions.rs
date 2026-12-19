@@ -1,11 +1,11 @@
-use zalo_rust::chat::{merge_thread_into, ChatMessage, MediaGroupLayout, Thread};
-use zalo_rust::gui::{sync_report_has_issue, sync_sidebar_tooltip};
-use zalo_rust::history_sync::{PhoneSyncProtocol, PhoneSyncReport};
-use zalo_rust::store::{MessageStore, StoredMessage, StoredThread};
-use zalo_rust::sync_proto::{
+use olaz::chat::{merge_thread_into, ChatMessage, MediaGroupLayout, Thread};
+use olaz::gui::{sync_report_has_issue, sync_sidebar_tooltip};
+use olaz::history_sync::{PhoneSyncProtocol, PhoneSyncReport};
+use olaz::store::{MessageStore, StoredMessage, StoredThread};
+use olaz::sync_proto::{
     sync2_message_to_stored_message, Sync2Attach, Sync2MessageRecord, Sync2MetaData, ZNoiseIdMap,
 };
-use zalo_rust::sync_state::{SyncFailureReason, SyncProgressSnapshot, SyncSessionStep};
+use olaz::sync_state::{SyncFailureReason, SyncProgressSnapshot, SyncSessionStep};
 
 #[test]
 fn hydrate_preserves_three_synced_photos_in_one_second_burst_without_media_group() {

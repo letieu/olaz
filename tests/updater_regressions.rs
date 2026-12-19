@@ -5,7 +5,7 @@ use std::net::TcpListener;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
-use zalo_rust::updater::{
+use olaz::updater::{
     download_release, install_release, stage_portable_release, validate_asset_name, DownloadLimits,
     DownloadRequest, InstallTarget,
 };
@@ -470,7 +470,7 @@ fn deferred_portable_rollback_failure_retains_backup() {
 #[cfg(unix)]
 #[test]
 fn portable_target_is_appimage_when_running_from_its_mount() {
-    let target = zalo_rust::updater::portable_install_path(
+    let target = olaz::updater::portable_install_path(
         PathBuf::from("/tmp/.mount_ctdozlAbc/usr/bin/ctdozlite"),
         Some("/home/u/.local/bin/ctdozlite".into()),
         Some("/tmp/.mount_ctdozlAbc".into()),
@@ -482,7 +482,7 @@ fn portable_target_is_appimage_when_running_from_its_mount() {
 #[test]
 fn portable_target_ignores_appimage_inherited_from_another_process() {
     let exe = PathBuf::from("/home/u/.local/bin/ctdozlite");
-    let target = zalo_rust::updater::portable_install_path(
+    let target = olaz::updater::portable_install_path(
         exe.clone(),
         Some("/home/u/Apps/Other.AppImage".into()),
         Some("/tmp/.mount_OtherXyz".into()),
@@ -494,7 +494,7 @@ fn portable_target_ignores_appimage_inherited_from_another_process() {
 #[test]
 fn portable_target_ignores_appimage_without_appdir() {
     let exe = PathBuf::from("/opt/ctdozlite/ctdozlite");
-    let target = zalo_rust::updater::portable_install_path(
+    let target = olaz::updater::portable_install_path(
         exe.clone(),
         Some("/home/u/Other.AppImage".into()),
         None,
@@ -506,7 +506,7 @@ fn portable_target_ignores_appimage_without_appdir() {
 #[test]
 fn portable_target_rejects_empty_appdir() {
     let exe = PathBuf::from("/opt/ctdozlite/ctdozlite");
-    let target = zalo_rust::updater::portable_install_path(
+    let target = olaz::updater::portable_install_path(
         exe.clone(),
         Some("/home/u/Other.AppImage".into()),
         Some("".into()),
@@ -518,7 +518,7 @@ fn portable_target_rejects_empty_appdir() {
 #[test]
 fn portable_target_rejects_root_appdir() {
     let exe = PathBuf::from("/opt/ctdozlite/ctdozlite");
-    let target = zalo_rust::updater::portable_install_path(
+    let target = olaz::updater::portable_install_path(
         exe.clone(),
         Some("/home/u/Other.AppImage".into()),
         Some("/".into()),

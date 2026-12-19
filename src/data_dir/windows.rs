@@ -21,7 +21,7 @@ fn settings_path() -> Result<PathBuf> {
     if !base.is_absolute() {
         bail!("LOCALAPPDATA phải là đường dẫn tuyệt đối");
     }
-    Ok(base.join("ctdozlite").join("storage.json"))
+    Ok(base.join("olaz").join("storage.json"))
 }
 
 fn read_settings(path: &Path) -> Result<Option<Vec<u8>>> {
@@ -168,7 +168,7 @@ fn select_directory(args: &[String], cwd: &Path, path: PathBuf, private: bool) -
         .and_then(Path::parent)
         .context("Thiếu LOCALAPPDATA")?
         .join("Programs")
-        .join("ctdozlite");
+        .join("olaz");
     fallback(&config, settings, cwd, &base, suffix, |old, new| {
         ask(old, new, args)
     })
@@ -437,7 +437,7 @@ fn dialog(old: &Path, new: &Path) -> Result<(bool, bool)> {
     let title = wide("Thư mục dữ liệu");
     let heading = wide("Không thể ghi vào thư mục dữ liệu cũ");
     let text = wide(&format!(
-        "Thư mục cũ: {}\nThư mục dự phòng: {}\n\nĐóng các phiên ctdozlite khác trước khi sao chép. \
+        "Thư mục cũ: {}\nThư mục dự phòng: {}\n\nĐóng các phiên olaz khác trước khi sao chép. \
          Bạn muốn sao chép dữ liệu hay bắt đầu mới? \
          Bạn có thể đổi thư mục sau bằng --set-data-dir <đường dẫn>.",
         old.display(),

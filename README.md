@@ -1,4 +1,6 @@
-# ctdozlite
+# Olaz
+
+> Giao diện GPUI mới mang tên **Olaz**. Package, binary (`olaz`), lib crate và thư mục dữ liệu (`olaz`) đã đổi tên; một số định danh nội bộ (session vault/keychain, URL updater, UI `egui` cũ, packaging) vẫn giữ `ctdozlite`. Dữ liệu phiên cũ trong thư mục `ctdozlite` không được tự động chuyển sang — hãy đăng nhập lại hoặc sao chép thủ công nếu cần.
 
 **[Tiếng Việt](README.md)** · **[English](docs/i18n/README_EN.md)** · **[한국어](docs/i18n/README_KO.md)** · **[日本語](docs/i18n/README_JA.md)** · **[简体中文](docs/i18n/README_ZH.md)**
 
@@ -9,7 +11,7 @@
 [![Platform](https://img.shields.io/badge/platform-Windows%20%7C%20Linux%20%7C%20macOS-blue.svg)](https://github.com/ctdoteam1110/ctdozlite/releases)
 [![License: MIT OR Apache-2.0](https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-blue.svg)](LICENSE-MIT)
 
-Client Zalo Desktop thuần **Rust** (`eframe`/`egui` + `ratatui`), kết nối trực tiếp API & WebSocket của Zalo Web/PC — **không Electron, không Chromium, không Node.js**.
+Client Zalo Desktop thuần **Rust** (`GPUI` + `ratatui`, giao diện `egui` cũ vẫn dùng được qua `--gui-egui`), kết nối trực tiếp API & WebSocket của Zalo Web/PC — **không Electron, không Chromium, không Node.js**.
 
 - **Tải nhanh:** [Website](https://ctdozlite.ctdo.net/) · [GitHub Releases](https://github.com/ctdoteam1110/ctdozlite/releases) · [Hướng dẫn cài đặt](docs/CAI_DAT.md)
 - **Tra cứu trước khi mở Issue:** [Tính năng & giới hạn](docs/TINH_NANG.md) · [Lỗi đã biết](docs/DA_BIET.md) · [Xử lý sự cố](docs/KHAC_PHUC_SU_CO.md)
@@ -20,6 +22,20 @@ Client Zalo Desktop thuần **Rust** (`eframe`/`egui` + `ratatui`), kết nối 
 > **Miễn trừ trách nhiệm:** Dự án chỉ phục vụ học tập & nghiên cứu tương thích giao thức (*Educational & Interoperability Research Only*), **hoàn toàn phi thương mại** (không thu phí, không quảng cáo, không thu thập dữ liệu) và **không liên kết với VNG / Zalo**. Chi tiết pháp lý & cam kết gỡ bỏ trong 72h xem tại mục [Pháp lý & Ghi công](#-pháp-lý--ghi-công).
 
 ![Giao diện ctdozlite Native trên Windows](docs/assets/demo-windows.png)
+
+---
+
+## ⌨️ Native GPUI interface (new)
+
+By default `ctdozlite --gui` opens the **GPUI Kit** interface: a keyboard-first "chat as an editor buffer" layout (inspired by Zed and Vim), One Dark colors, monospace text, English UI:
+
+- **Single-buffer layout (no explorer pane):** the whole window is the conversation buffer — color-coded senders, plain text, selected line — with a floating conversation avatar at the top-right and conversation info in the status bar. No left file-tree/sidebar: switch conversations with the jump palette (`space space` / `⌘K` / `⌘F`, pinned conversations live in the palette’s `pin` folder and are numbered `1..9`), `⌘[` / `⌘]`, or `1..9`. `ctrl o` / `ctrl i` walk the jump history.
+- **Vim navigation:** `j`/`k` (or `.` next / `,` previous) selects messages, `gg`/`G` jumps to top/bottom, `H`/`M`/`L` jumps to top/middle/bottom of the visible screen, `ctrl d`/`ctrl u` scrolls a half page, `i` writes a message, `r` replies to the selected line, `y` copies, `p` pins, `m` mutes, `u` marks unread.
+- **Inbox triage flow:** new messages are detected live (unread count, title-bar inbox queue and a `New message · name: preview` toast update; unread rows get an accent bar/tint) and processed one conversation at a time. Navigating (`.` / `,`, jump palette, pinned `1..9`, title-bar chips, `⌘[`/`⌘]`) never changes read state — you decide explicitly: reply/send marks the conversation read; `x` marks the current conversation handled (read) and jumps to the next unread; `s` keeps it for later (unread) and jumps to the next unread; `u` marks unread. Startup opens the first unread when one exists; the window title bar row shows red `inbox N` plus clickable unread conversation chips with avatars and red counts, on the same row as the macOS traffic lights.
+- **Jump anywhere:** `space space`, `⌘K`, or `⌘F` opens the jump palette: with an empty query it lists unread conversations first (red unread badge + latest preview), then a `▸ pin` folder (select to see pinned conversations; `Esc` returns), then recent conversations and commands; typing searches conversations (including pinned), messages (accent-insensitive), and commands; there is no separate filter/scope — use `/` in the palette to search, `.` / `,` for the unread queue, or type to jump; `/` in a conversation opens a command line below the status bar (`/keyword`) that searches that conversation and highlights every match inline. In the command line type `/keyword`, use `↑↓` / `ctrl n/p` to cycle matches, `Enter` to return to the chat buffer, then `n` / `N` for next / previous match, `Esc` to cancel. `:` opens command mode; `?` or `⌘/` shows the shortcut sheet. Global palette navigation uses `↑↓` / `ctrl n/p`, `Enter`, `Esc`.
+- **Compose:** `Enter` sends · `Shift+Enter` inserts a newline (configurable in Settings), type `:ship` then `Tab` to insert an emoji, `⌘⇧R` replies to the latest message, `⌘⇧A` attaches files, double-click a message to reply, drafts save per conversation.
+- **Status bar:** conversation info (name, type, member count, unread), optional sync indicator/errors, and the current user name on the right — no mode badge; the title bar shows only `Olaz`. Vim-style mode text (`-- NORMAL --`, `-- INSERT --`, …) lives in the command line below the status bar, like Vim default (not lualine). `⌘,` Settings (Light/Dark/System, send key, privacy), `⌘I` info panel, `⌘[` / `⌘]` previous/next conversation, `⌘R` refresh conversations, `⇧⌘S` (or palette: `Sync all messages from phone`) asks Zalo on your phone to sync everything — approve the prompt on your phone; while running the status bar shows a persistent `⟳ Waiting for approval on your phone…` / `⟳ Receiving messages from phone… N%` indicator. Palette also has `Sync group & Cloud history` for server-side group/Cloud history without phone approval. `⌘Q` quit. Opening a conversation loads history automatically; when older messages exist above the rendered window, the top shows `older messages` to page back through them (and `load older messages` when the local history is exhausted). Phone sync and backup import remain in the legacy `--gui-egui` Settings → Sync screen.
+- The legacy `egui` interface remains available for advanced features not yet ported to GPUI: run `ctdozlite --gui-egui` (or `--gui-egui --dev`).
 
 ---
 
@@ -69,7 +85,8 @@ Tải gói dựng sẵn mới nhất tại **[GitHub Releases](https://github.co
 
 | Lệnh | Chức năng |
 | :--- | :--- |
-| `ctdozlite --gui` | Mở giao diện đồ họa desktop *(mặc định)* |
+| `ctdozlite --gui` | Mở giao diện GPUI native *(mặc định)* |
+| `ctdozlite --gui-egui` | Mở giao diện `egui` cũ (tính năng chuyên sâu/fallback) |
 | `ctdozlite --tui --qr` | Mở giao diện Terminal (TUI) kèm mã QR đăng nhập |
 | `ctdozlite --data-dir <PATH> --gui` | Chỉ định thư mục riêng lưu session, DB, media & cache |
 | `ctdozlite --gui --dev` | Bật thêm khay chẩn đoán mạng (Dev Inspector) |

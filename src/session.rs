@@ -17,6 +17,7 @@ use crate::crypto;
 pub const ZPW_VER: &str = "697";
 pub const ZPW_TYPE: &str = "30";
 pub const CONFIG_DOMAIN: &str = "zaloapp.com";
+pub const APP_USER_AGENT: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) ZaloPC/26.10.11 Chrome/122.0.0.0 Electron/29.0.0 Safari/537.36";
 
 // ---------------------------------------------------------------------------
 // Client-Side Privacy Blocker (block outbound typing / delivered / seen)
@@ -737,10 +738,7 @@ fn build_http_client_with_redirect(
         .tcp_keepalive(std::time::Duration::from_secs(30))
         .connect_timeout(std::time::Duration::from_secs(10))
         .timeout(std::time::Duration::from_secs(35))
-        .user_agent(
-            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 \
-             (KHTML, like Gecko) ZaloPC/26.10.11 Chrome/122.0.0.0 Electron/29.0.0 Safari/537.36",
-        );
+        .user_agent(APP_USER_AGENT);
     if let Some(raw_proxy) = proxy_url.map(str::trim).filter(|s| !s.is_empty()) {
         if let Some(norm) = normalize_proxy_url(raw_proxy)? {
             let mut proxy = reqwest::Proxy::all(&norm)?;
@@ -755,6 +753,80 @@ fn build_http_client_with_redirect(
         }
     }
     Ok(builder.build()?)
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct ZcaCookieEntry {
+    pub key: String,
+    pub value: String,
+    pub domain: String,
+    pub path: String,
+    pub secure: bool,
+    #[serde(rename = "httpOnly")]
+    pub http_only: bool,
+}
+
+/// Cookie file shape expected by `zca-js` `zalo.login({ cookie, imei, userAgent })`.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct ZcaCookieFile {
+    pub imei: String,
+    #[serde(rename = "userAgent")]
+    pub user_agent: String,
+    pub language: String,
+    pub cookie: Vec<ZcaCookieEntry>,
+}
+
+fn chat_cookie(key: &str, value: &str) -> ZcaCookieEntry {
+    ZcaCookieEntry {
+        key: key.to_string(),
+        value: value.to_string(),
+        domain: "chat.zalo.me".to_string(),
+        path: "/".to_string(),
+        secure: true,
+        http_only: true,
+    }
+}
+
+/// Build the `zca-js` cookie document from a saved session (needs `imei`, `zpw_sek`, `zpw_enk`).
+pub fn zca_cookie_from_saved(saved: &SavedSession) -> Result<ZcaCookieFile> {
+    let sek = saved
+        .zpw_sek
+        .as_deref()
+        .filter(|v| !v.trim().is_empty())
+        .or_else(|| {
+            saved
+                .login
+                .as_ref()
+                .map(|l| l.zpw_sek.as_str())
+                .filter(|v| !v.trim().is_empty())
+        })
+        .ok_or_else(|| anyhow::anyhow!("phiên đăng nhập thiếu zpw_sek"))?;
+    let enk = saved
+        .login
+        .as_ref()
+        .map(|l| l.zpw_enk.as_str())
+        .filter(|v| !v.trim().is_empty())
+        .ok_or_else(|| anyhow::anyhow!("phiên đăng nhập thiếu zpw_enk"))?;
+    Ok(ZcaCookieFile {
+        imei: saved.imei.clone(),
+        user_agent: APP_USER_AGENT.to_string(),
+        language: "vi".to_string(),
+        cookie: vec![chat_cookie("zpw_sek", sek), chat_cookie("zpw_enk", enk)],
+    })
+}
+
+/// Export the saved session at `session_path` to a zca-js cookie JSON file (0600 atomic write).
+pub fn export_zca_cookie(session_path: &std::path::Path, out_path: &std::path::Path) -> Result<()> {
+    let raw = std::fs::read_to_string(session_path)
+        .map_err(|e| anyhow::anyhow!("không đọc được {}: {e}", session_path.display()))?;
+    let opened = crate::session_vault::open_session_json(&raw)?;
+    let saved: SavedSession = serde_json::from_str(opened.plaintext.as_str())
+        .map_err(|e| anyhow::anyhow!("không đọc được JSON phiên: {e}"))?;
+    let doc = zca_cookie_from_saved(&saved)?;
+    let bytes = zeroize::Zeroizing::new(serde_json::to_vec_pretty(&doc)?);
+    crate::data_dir::write_private_atomic(out_path, &bytes)
+        .map_err(|e| anyhow::anyhow!("không ghi được {}: {e}", out_path.display()))?;
+    Ok(())
 }
 
 /// `error_code` values Zalo answers when the stored credentials are no longer usable.

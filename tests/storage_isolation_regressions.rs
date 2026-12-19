@@ -2,12 +2,12 @@ use rusqlite::{params, Connection};
 use serde_json::{json, Value};
 use std::path::PathBuf;
 use std::sync::Mutex;
-use zalo_rust::chat::{
+use olaz::chat::{
     load_threads_cache_for, merge_previews_for_account, save_threads_cache_for, ChatMessage,
     Thread,
 };
-use zalo_rust::store::{persist_threads, MessageStore, StoredMessage, StoredThread};
-use zalo_rust::sync_proto::{sync2_message_to_stored_message, Sync2MessageRecord, ZNoiseIdMap};
+use olaz::store::{persist_threads, MessageStore, StoredMessage, StoredThread};
+use olaz::sync_proto::{sync2_message_to_stored_message, Sync2MessageRecord, ZNoiseIdMap};
 
 static CWD_LOCK: Mutex<()> = Mutex::new(());
 
@@ -412,7 +412,7 @@ fn app_settings_isolates_thread_preferences_per_uin() {
     })
     .to_string();
 
-    let after_a = zalo_rust::gui::switch_account_settings_json(
+    let after_a = olaz::gui::switch_account_settings_json(
         &initial,
         None,
         "111000111",
@@ -425,7 +425,7 @@ fn app_settings_isolates_thread_preferences_per_uin() {
         json!(["1000000000000000001", "1000000000000000002"])
     );
 
-    let after_b = zalo_rust::gui::switch_account_settings_json(
+    let after_b = olaz::gui::switch_account_settings_json(
         &after_a,
         Some("111000111"),
         "222000222",
@@ -443,7 +443,7 @@ fn app_settings_isolates_thread_preferences_per_uin() {
     let mut b_edited: Value = v_b;
     b_edited["pinned_threads"] = json!(["2000000000000000001"]);
     b_edited["hidden_threads"] = json!(["2000000000000000002"]);
-    let back_to_a = zalo_rust::gui::switch_account_settings_json(
+    let back_to_a = olaz::gui::switch_account_settings_json(
         &b_edited.to_string(),
         Some("222000222"),
         "111000111",

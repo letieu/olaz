@@ -8,7 +8,7 @@
 use anyhow::Result;
 use serde_json::Value;
 use std::fs;
-use zalo_rust::session::Session;
+use olaz::session::Session;
 
 fn save(name: &str, v: &Value) {
     let _ = fs::create_dir_all("dump");
@@ -109,7 +109,7 @@ async fn main() -> Result<()> {
     println!("Login: {:?}", s.login.as_ref().map(|l| &l.uin));
 
     println!("\n--- [1] get-last-msgs (raw) ---");
-    let threads = match zalo_rust::chat::get_friends(&s).await {
+    let threads = match olaz::chat::get_friends(&s).await {
         Ok(t) => {
             println!("  {} threads", t.len());
             t
@@ -120,7 +120,7 @@ async fn main() -> Result<()> {
         }
     };
     let ids: Vec<String> = threads.iter().map(|t| t.id.clone()).collect();
-    if let Ok(resp) = zalo_rust::chat::get_last_msgs(&s, &ids).await {
+    if let Ok(resp) = olaz::chat::get_last_msgs(&s, &ids).await {
         save("last-msgs", &resp);
         let data = unwrap_data(&resp);
         let mut msgs = Vec::new();
@@ -138,7 +138,7 @@ async fn main() -> Result<()> {
     }
     for g in groups {
         println!("\n  group: {} ({})", g.name, g.id);
-        match zalo_rust::chat::get_group_history_raw(&s, &g.id, 50).await {
+        match olaz::chat::get_group_history_raw(&s, &g.id, 50).await {
             Ok(resp) => {
                 save(&format!("group-history-{}", g.id), &resp);
                 println!("  raw: {}", truncate(&resp.to_string(), 400));

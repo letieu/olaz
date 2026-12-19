@@ -13,7 +13,7 @@ impl Fixture {
             .as_nanos();
         let sequence = FIXTURE_SEQUENCE.fetch_add(1, Ordering::Relaxed);
         let path = std::env::temp_dir().join(format!(
-            "ctdozlite-cli-test-{}-{nonce}-{sequence}",
+            "olaz-cli-test-{}-{nonce}-{sequence}",
             std::process::id()
         ));
         std::fs::create_dir(&path).unwrap();
@@ -57,11 +57,11 @@ mod windows {
         }
 
         fn config(&self) -> PathBuf {
-            self.local.join("ctdozlite").join("storage.json")
+            self.local.join("olaz").join("storage.json")
         }
 
         fn fallback(&self) -> PathBuf {
-            self.local.join("Programs").join("ctdozlite")
+            self.local.join("Programs").join("olaz")
         }
 
         fn write_config(&self, data: &[u8]) {
@@ -75,7 +75,7 @@ mod windows {
         }
 
         fn run(&self, cwd: &Path, args: &[&str]) -> Output {
-            Command::new(env!("CARGO_BIN_EXE_ctdozlite"))
+            Command::new(env!("CARGO_BIN_EXE_olaz"))
                 .env("LOCALAPPDATA", &self.local)
                 .current_dir(cwd)
                 .args(args)
@@ -278,7 +278,7 @@ mod windows {
         fs::write(old.join(&profile).join("session.json"), b"profile").unwrap();
         fs::write(old.join("zalo_history.db-wal"), b"fixture").unwrap();
         fs::create_dir_all(storage.fallback()).unwrap();
-        fs::write(storage.fallback().join("ctdozlite.exe"), b"installer").unwrap();
+        fs::write(storage.fallback().join("olaz.exe"), b"installer").unwrap();
         storage.write_config(br#"{"directory":null,"remember_copy":true}"#);
         deny_file_creation(&old.join(&profile));
 
@@ -291,7 +291,7 @@ mod windows {
         );
         assert!(old.join("zalo_history.db-wal").is_file());
         assert_eq!(
-            fs::read(storage.fallback().join("ctdozlite.exe")).unwrap(),
+            fs::read(storage.fallback().join("olaz.exe")).unwrap(),
             b"installer"
         );
     }
@@ -366,7 +366,7 @@ mod windows {
 fn explicit_storage_is_stable_and_invalid_directory_fails_before_network() {
     let fixture = Fixture::new();
     let data = fixture.0.join("explicit-data");
-    let result = Command::new(env!("CARGO_BIN_EXE_ctdozlite"))
+    let result = Command::new(env!("CARGO_BIN_EXE_olaz"))
         .args([
             "--data-dir",
             data.to_str().unwrap(),
@@ -386,7 +386,7 @@ fn explicit_storage_is_stable_and_invalid_directory_fails_before_network() {
         data.to_str().unwrap()
     );
     std::fs::write(data.join("keep.fixture"), b"retained fixture").unwrap();
-    let result = Command::new(env!("CARGO_BIN_EXE_ctdozlite"))
+    let result = Command::new(env!("CARGO_BIN_EXE_olaz"))
         .args([
             "--data-dir",
             data.to_str().unwrap(),
@@ -401,7 +401,7 @@ fn explicit_storage_is_stable_and_invalid_directory_fails_before_network() {
         std::fs::read(data.join("keep.fixture")).unwrap(),
         b"retained fixture"
     );
-    let bad = Command::new(env!("CARGO_BIN_EXE_ctdozlite"))
+    let bad = Command::new(env!("CARGO_BIN_EXE_olaz"))
         .args([
             "--data-dir",
             data.join("keep.fixture").to_str().unwrap(),
@@ -427,11 +427,11 @@ fn finder_bundle_with_root_cwd_selects_private_application_support() {
     let fixture = Fixture::new();
     let bundle = fixture.0.join("Fixture.app/Contents/MacOS");
     std::fs::create_dir_all(&bundle).unwrap();
-    let executable = bundle.join("ctdozlite");
-    std::fs::copy(env!("CARGO_BIN_EXE_ctdozlite"), &executable).unwrap();
+    let executable = bundle.join("olaz");
+    std::fs::copy(env!("CARGO_BIN_EXE_olaz"), &executable).unwrap();
     let home = fixture.0.join("home");
     std::fs::create_dir(&home).unwrap();
-    let expected = home.join("Library/Application Support/ctdozlite");
+    let expected = home.join("Library/Application Support/olaz");
     for _ in 0..2 {
         let result = Command::new(&executable)
             .args(["--print-data-dir", "--logout"])
@@ -466,15 +466,54 @@ fn finder_bundle_with_root_cwd_selects_private_application_support() {
 }
 
 #[test]
+#[cfg(target_os = "macos")]
+fn legacy_named_data_dir_migrates_into_olaz() {
+    let fixture = Fixture::new();
+    let home = fixture.0.join("home");
+    let legacy = home.join("Library/Application Support/tilde");
+    std::fs::create_dir_all(legacy.join("accounts")).unwrap();
+    std::fs::write(legacy.join("session.json"), b"{\"fixture\":true}").unwrap();
+    std::fs::write(legacy.join("app_settings.json"), b"{}").unwrap();
+    std::fs::write(legacy.join("accounts/111.json"), b"{\"fixture\":true}").unwrap();
+    std::fs::write(legacy.join("sync_debug.log"), b"skip me").unwrap();
+    let target = home.join("Library/Application Support/olaz");
+    let result = Command::new(env!("CARGO_BIN_EXE_olaz"))
+        .args(["--print-data-dir", "--logout"])
+        .env("HOME", &home)
+        .current_dir("/")
+        .output()
+        .unwrap();
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    assert_eq!(
+        String::from_utf8_lossy(&result.stdout).trim(),
+        target.to_str().unwrap()
+    );
+    assert_eq!(
+        std::fs::read(target.join("session.json")).unwrap(),
+        b"{\"fixture\":true}"
+    );
+    assert_eq!(
+        std::fs::read(target.join("accounts/111.json")).unwrap(),
+        b"{\"fixture\":true}"
+    );
+    assert!(!target.join("sync_debug.log").exists());
+    assert!(legacy.join("session.json").exists());
+}
+
+#[test]
 fn default_cli_storage_and_version_does_not_prepare_storage() {
     eprintln!(
-        "CARGO_BIN_EXE_ctdozlite={}",
-        env!("CARGO_BIN_EXE_ctdozlite")
+        "CARGO_BIN_EXE_olaz={}",
+        env!("CARGO_BIN_EXE_olaz")
     );
     let fixture = Fixture::new();
     // Never let a test resolve (or migrate into) the developer's real HOME.
     let fake_home = Fixture::new();
-    let mut command = Command::new(env!("CARGO_BIN_EXE_ctdozlite"));
+    let mut command = Command::new(env!("CARGO_BIN_EXE_olaz"));
     command
         .args(["--print-data-dir", "--logout"])
         .current_dir(&fixture.0);
@@ -496,10 +535,10 @@ fn default_cli_storage_and_version_does_not_prepare_storage() {
         let home = std::env::var_os("HOME")
             .map(std::path::PathBuf::from)
             .expect("HOME environment variable required on macOS");
-        home.join("Library/Application Support/ctdozlite")
+        home.join("Library/Application Support/olaz")
     };
     #[cfg(target_os = "linux")]
-    let expected = fake_home.0.join("xdg/ctdozlite");
+    let expected = fake_home.0.join("xdg/olaz");
     #[cfg(not(any(target_os = "macos", target_os = "linux")))]
     let expected = fixture.0.clone();
 
@@ -508,7 +547,7 @@ fn default_cli_storage_and_version_does_not_prepare_storage() {
         expected.canonicalize().unwrap_or_else(|_| expected.clone())
     );
     let data = fixture.0.join("not-created");
-    let result = Command::new(env!("CARGO_BIN_EXE_ctdozlite"))
+    let result = Command::new(env!("CARGO_BIN_EXE_olaz"))
         .args(["--version", "--data-dir", data.to_str().unwrap()])
         .env_remove("HOME")
         .current_dir(&fixture.0)
@@ -517,7 +556,7 @@ fn default_cli_storage_and_version_does_not_prepare_storage() {
     assert!(result.status.success());
     assert_eq!(
         String::from_utf8_lossy(&result.stdout).trim(),
-        format!("ctdozlite v{}", env!("CARGO_PKG_VERSION"))
+        format!("olaz v{}", env!("CARGO_PKG_VERSION"))
     );
     assert!(!data.exists());
     assert_eq!(std::fs::read_dir(&fixture.0).unwrap().count(), 0);
@@ -534,7 +573,7 @@ fn malformed_storage_options_fail_before_startup() {
         vec!["--data-dir", "-d"],
         vec!["--data-dir", "-v"],
     ] {
-        let result = Command::new(env!("CARGO_BIN_EXE_ctdozlite"))
+        let result = Command::new(env!("CARGO_BIN_EXE_olaz"))
             .args(&args)
             .arg("--logout")
             .env_remove("HOME")
@@ -553,8 +592,8 @@ fn bundled_version_does_not_create_application_support_or_require_home() {
     let fixture = Fixture::new();
     let bundle = fixture.0.join("Fixture.app/Contents/MacOS");
     std::fs::create_dir_all(&bundle).unwrap();
-    let executable = bundle.join("ctdozlite");
-    std::fs::copy(env!("CARGO_BIN_EXE_ctdozlite"), &executable).unwrap();
+    let executable = bundle.join("olaz");
+    std::fs::copy(env!("CARGO_BIN_EXE_olaz"), &executable).unwrap();
     let home = fixture.0.join("home-not-created");
     let result = Command::new(&executable)
         .arg("--version")
@@ -577,7 +616,7 @@ fn bundled_version_does_not_create_application_support_or_require_home() {
 fn relative_storage_is_private_and_unrelated_cwd_state_is_untouched() {
     let fixture = Fixture::new();
     std::fs::write(fixture.0.join("session.json"), b"existing fixture").unwrap();
-    let result = Command::new(env!("CARGO_BIN_EXE_ctdozlite"))
+    let result = Command::new(env!("CARGO_BIN_EXE_olaz"))
         .args(["--data-dir=relative-data", "--print-data-dir", "--logout"])
         .env_remove("HOME")
         .current_dir(&fixture.0)

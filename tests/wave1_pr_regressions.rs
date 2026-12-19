@@ -1,14 +1,14 @@
 use eframe::egui::Vec2;
 use serde_json::json;
-use zalo_rust::chat::{
+use olaz::chat::{
     apply_vanish_expiry, photo_size_from_content, video_size_from_content, ChatMessage,
     VANISH_EXPIRED_TEXT,
 };
-use zalo_rust::gui::{
+use olaz::gui::{
     compute_video_thumb_size, cover_uv_for, image_file_preview_size, media_source_size,
     parse_inline_md_runs, parse_inline_md_runs_for_message, photo_display_size, InlineMdRun,
 };
-use zalo_rust::store::{MessageStore, StoredMessage, StoredThread, VANISH_TOMBSTONE_JSON};
+use olaz::store::{MessageStore, StoredMessage, StoredThread, VANISH_TOMBSTONE_JSON};
 
 fn photo_msg(id: &str, media_size: Option<[u32; 2]>) -> ChatMessage {
     ChatMessage {
@@ -200,7 +200,7 @@ fn pr174_mention_fallback_keeps_5_word_vietnamese_names_without_wire_data() {
 #[cfg(windows)]
 #[test]
 fn pr213_tray_masking_and_windows_close_action() {
-    use zalo_rust::gui::{tray_notification_body, windows_close_action, WindowsCloseAction};
+    use olaz::gui::{tray_notification_body, windows_close_action, WindowsCloseAction};
 
     assert_eq!(
         tray_notification_body(true, "Nội dung bí mật"),
@@ -231,7 +231,7 @@ fn pr213_tray_masking_and_windows_close_action() {
 #[cfg(windows)]
 #[test]
 fn pr213_settings_flush_persists_latest_snapshot_without_session_runtime() {
-    use zalo_rust::gui::{write_app_settings, GuiEvent, GuiTx, SettingsRequest};
+    use olaz::gui::{write_app_settings, GuiEvent, GuiTx, SettingsRequest};
 
     let path = std::env::temp_dir().join(format!(
         "ctdozlite-settings-writer-{}.json",
@@ -263,7 +263,7 @@ fn pr213_settings_flush_persists_latest_snapshot_without_session_runtime() {
 #[cfg(windows)]
 #[test]
 fn pr213_save_app_settings_persists_before_writer_start_and_is_idempotent_across_restarts() {
-    use zalo_rust::gui::{
+    use olaz::gui::{
         flush_app_settings_with, save_app_settings_with, start_settings_writer_with, GuiEvent,
         GuiTx, SettingsRequest,
     };

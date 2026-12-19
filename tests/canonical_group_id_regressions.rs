@@ -1,11 +1,11 @@
 use rusqlite::Connection;
 use tempfile::tempdir;
-use zalo_rust::chat::{
+use olaz::chat::{
     canonical_group_id, canonical_thread_id, deduplicate_threads, group_wire_id, ChatMessage,
     Thread,
 };
-use zalo_rust::store::{MessageStore, StoredMessage, StoredThread};
-use zalo_rust::sync_proto::{
+use olaz::store::{MessageStore, StoredMessage, StoredThread};
+use olaz::sync_proto::{
     normalize_sync2_conv_id, parse_partition_conv_id, ConvType, ZNoiseIdMap,
 };
 

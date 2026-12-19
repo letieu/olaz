@@ -3,7 +3,7 @@ use std::{
     net::TcpListener,
     path::PathBuf,
 };
-use zalo_rust::media_resources::*;
+use olaz::media_resources::*;
 fn fixture(status: &str, body: &'static [u8]) -> String {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let address = listener.local_addr().unwrap();

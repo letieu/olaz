@@ -1,7 +1,7 @@
 //! Golden-vector and negative regression tests for pure-Rust Sync V2 cryptography (`GV-055`, `GV-056`).
 
 use base64::{engine::general_purpose::STANDARD as B64, Engine as _};
-use zalo_rust::sync_v2_crypto::{
+use olaz::sync_v2_crypto::{
     calculate_agreement, compute_session_id, curve25519_verify, decrypt_message_cipher,
     decrypt_metadata_cipher, decrypt_metadata_cipher_with_sender, derive_chacha_aad_pair,
     encrypt_message_cipher, reseal_metadata_cipher_payload, split_sync_v2_frames,
@@ -458,7 +458,7 @@ fn xeddsa_test_sign(signer: &SyncCurveKeyPair, message: &[u8]) -> [u8; 64] {
 
 #[test]
 fn rejects_small_order_keys_and_low_order_dh_in_agreement_xeddsa_and_metadata() {
-    use zalo_rust::sync_v2_crypto::compute_session_id;
+    use olaz::sync_v2_crypto::compute_session_id;
 
     let sk = [0x42_u8; 32];
     let mut low_zero = [0_u8; 33];

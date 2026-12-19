@@ -4,10 +4,10 @@ use flate2::Compression;
 use serde_json::json;
 use std::io::Write;
 use std::sync::atomic::{AtomicUsize, Ordering};
-use zalo_rust::chat::{
+use olaz::chat::{
     extract_oa_rich_card, is_generic_thread_name, is_placeholder_thread_name, profile_is_oa,
 };
-use zalo_rust::store::{MessageStore, StoredThread};
+use olaz::store::{MessageStore, StoredThread};
 
 fn temp_db(tag: &str) -> std::path::PathBuf {
     static NEXT: AtomicUsize = AtomicUsize::new(0);
@@ -121,7 +121,7 @@ fn extract_oa_rich_card_decodes_compressed_zinstant_data() {
 
 #[test]
 fn hidden_chat_pin_create_verify_and_requirement_gate() {
-    use zalo_rust::app_lock::{
+    use olaz::app_lock::{
         create_hidden_pin_digest, hidden_chat_requires_pin, verify_hidden_pin_digest,
     };
 
@@ -154,8 +154,8 @@ fn opaque_hoi_thoai_codes_detected_as_placeholder() {
 
 #[test]
 fn reply_to_thumb_persists_across_store_roundtrip() {
-    use zalo_rust::chat::ChatMessage;
-    use zalo_rust::store::StoredMessage;
+    use olaz::chat::ChatMessage;
+    use olaz::store::StoredMessage;
 
     let mut store = MessageStore::open(":memory:").unwrap();
     let tid = "1000000000000000002".to_string();
@@ -203,6 +203,6 @@ fn reply_to_thumb_persists_across_store_roundtrip() {
 fn jxl_and_jpg_share_canonical_thumb_url() {
     let jxl = "https://example.invalid/gr/jxl/test/fixture.jxl";
     let jpg = "https://example.invalid/gr/jpg/test/fixture.jpg";
-    assert_eq!(zalo_rust::store::jxl_to_jpg_url(jxl), jpg);
-    assert_eq!(zalo_rust::store::jxl_to_jpg_url(jpg), jpg);
+    assert_eq!(olaz::store::jxl_to_jpg_url(jxl), jpg);
+    assert_eq!(olaz::store::jxl_to_jpg_url(jpg), jpg);
 }

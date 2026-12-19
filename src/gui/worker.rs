@@ -3875,11 +3875,39 @@ pub(super) fn spawn_session_worker(session: Session, gui_tx: GuiTx, egui_ctx: eg
                             unread,
                         } => {
                             let session_clone = session.clone();
+                            let gui_tx_clone = gui_tx.clone();
+                            let ctx_clone = egui_ctx.clone();
                             tokio::spawn(async move {
                                 let s = session_clone.lock().await.clone();
-                                let _ =
-                                    crate::chat::set_unread_mark(&s, &thread_id, is_group, unread)
-                                        .await;
+                                match crate::chat::set_unread_mark(
+                                    &s, &thread_id, is_group, unread,
+                                )
+                                .await
+                                {
+                                    Ok(resp) => {
+                                        if let Some(code) = resp_error_code(&resp) {
+                                            let msg = format!(
+                                                "Could not update unread mark (code {code})"
+                                            );
+                                            crate::logger::log_error(
+                                                "gui::mark_unread",
+                                                &msg,
+                                            );
+                                            let _ = gui_tx_clone
+                                                .send(GuiEvent::StatusUpdate(msg));
+                                            ctx_clone.request_repaint();
+                                        }
+                                    }
+                                    Err(err) => {
+                                        let msg = format!(
+                                            "Could not update unread mark: {err}"
+                                        );
+                                        crate::logger::log_error("gui::mark_unread", &msg);
+                                        let _ = gui_tx_clone
+                                            .send(GuiEvent::StatusUpdate(msg));
+                                        ctx_clone.request_repaint();
+                                    }
+                                }
                             });
                         }
                         WorkerCmd::MuteThread {
@@ -8479,6 +8507,9 @@ pub(super) fn spawn_session_worker(session: Session, gui_tx: GuiTx, egui_ctx: eg
                             let poll_clone = poll_state.clone();
                             let gui_tx_clone = gui_tx.clone();
                             let ctx_clone = egui_ctx.clone();
+                            // Background login auto-sync runs silently; only user-prompted syncs
+                            // stream progress to the UI (avoids the annoying startup spinner).
+                            let manual_sync = send_phone_prompt;
                             tokio::spawn(async move {
                                 struct PhoneSyncRunGuard(
                                     Option<crate::history_sync::PhoneSyncRunToken>,
@@ -8507,7 +8538,8 @@ pub(super) fn spawn_session_worker(session: Session, gui_tx: GuiTx, egui_ctx: eg
                                     &mut threads,
                                     send_phone_prompt,
                                     move |progress, status| {
-                                        if session_matches_active(&s_prog)
+                                        if manual_sync
+                                            && session_matches_active(&s_prog)
                                             && crate::account_manager::account_epoch()
                                                 == origin_epoch
                                         {

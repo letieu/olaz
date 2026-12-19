@@ -36,6 +36,7 @@ mod tray;
 mod windows_tray;
 pub(crate) mod worker;
 pub(crate) mod workspace;
+pub mod gpui_ui;
 
 pub use workspace::sanitize_sidebar_preview_text;
 pub use messages::{
@@ -1980,6 +1981,8 @@ pub(crate) struct AppSettings {
     pub(crate) use_avatar_as_wallpaper: bool,
     pub(crate) font_family: String,
     pub(crate) font_scale: f32,
+    #[serde(default)]
+    pub(crate) auto_switch_input_language: bool,
     #[serde(default = "default_scroll_speed")]
     pub(crate) scroll_speed: f32,
     #[serde(default = "settings_default_true")]
@@ -2024,6 +2027,9 @@ pub(crate) struct AppSettings {
     mic_gain_percent: u32,
     // 8. Quản lý hội thoại (Context menu: Ghim, Phân loại, Tắt thông báo, Ẩn)
     pinned_threads: Vec<String>,
+    /// Conversations saved locally for later (not Zalo unread, not in the inbox queue).
+    #[serde(default)]
+    later_threads: Vec<String>,
     muted_threads: HashMap<String, i64>,
     hidden_threads: HashSet<String>,
     /// Nhãn phân loại thread (WaveA3 gán tay chuột phải). Sibling đang dùng nhưng thiếu khai báo.
@@ -2036,6 +2042,8 @@ pub(crate) struct AppSettings {
     active_chat_folder: String,
     #[serde(default)]
     pinned_threads_by_uin: HashMap<String, Vec<String>>,
+    #[serde(default)]
+    later_threads_by_uin: HashMap<String, Vec<String>>,
     #[serde(default)]
     muted_threads_by_uin: HashMap<String, HashMap<String, i64>>,
     #[serde(default)]
@@ -2100,6 +2108,7 @@ impl Default for AppSettings {
             use_avatar_as_wallpaper: false,
             font_family: "default".into(),
             font_scale: 1.0,
+            auto_switch_input_language: true,
             scroll_speed: default_scroll_speed(),
             animations_enabled: true,
             animation_speed: 1.0,
@@ -2133,12 +2142,14 @@ impl Default for AppSettings {
             selected_camera_device: String::new(),
             mic_gain_percent: 100,
             pinned_threads: Vec::new(),
+            later_threads: Vec::new(),
             muted_threads: HashMap::new(),
             hidden_threads: HashSet::new(),
             thread_labels: HashMap::new(),
             chat_folders: Vec::new(),
             active_chat_folder: String::new(),
             pinned_threads_by_uin: HashMap::new(),
+            later_threads_by_uin: HashMap::new(),
             muted_threads_by_uin: HashMap::new(),
             hidden_threads_by_uin: HashMap::new(),
             thread_labels_by_uin: HashMap::new(),
@@ -2202,6 +2213,8 @@ impl AppSettings {
             .unwrap_or_default();
         settings.pinned_threads =
             crate::chat::sanitize_pinned_thread_ids(&settings.pinned_threads);
+        settings.later_threads =
+            crate::chat::sanitize_pinned_thread_ids(&settings.later_threads);
         settings.normalize_muted_threads_at(crate::login::unix_now() as i64);
         crate::storage_manager::set_storage_root(&settings.storage_root);
         settings
@@ -2223,6 +2236,9 @@ impl AppSettings {
         self.pinned_threads = crate::chat::sanitize_pinned_thread_ids(&self.pinned_threads);
         self.pinned_threads_by_uin
             .insert(uin_key.clone(), self.pinned_threads.clone());
+        self.later_threads = crate::chat::sanitize_pinned_thread_ids(&self.later_threads);
+        self.later_threads_by_uin
+            .insert(uin_key.clone(), self.later_threads.clone());
         self.muted_threads_by_uin
             .insert(uin_key.clone(), self.muted_threads.clone());
         self.hidden_threads_by_uin
@@ -2246,12 +2262,14 @@ impl AppSettings {
         }
         if crate::account_manager::is_safe_uin(next_uin) {
             let has_saved = self.pinned_threads_by_uin.contains_key(next_uin)
+                || self.later_threads_by_uin.contains_key(next_uin)
                 || self.muted_threads_by_uin.contains_key(next_uin)
                 || self.hidden_threads_by_uin.contains_key(next_uin)
                 || self.thread_labels_by_uin.contains_key(next_uin)
                 || self.chat_folders_by_uin.contains_key(next_uin)
                 || self.active_chat_folder_by_uin.contains_key(next_uin);
             let all_maps_empty = self.pinned_threads_by_uin.is_empty()
+                && self.later_threads_by_uin.is_empty()
                 && self.muted_threads_by_uin.is_empty()
                 && self.hidden_threads_by_uin.is_empty()
                 && self.thread_labels_by_uin.is_empty()
@@ -2260,6 +2278,11 @@ impl AppSettings {
             if has_saved {
                 self.pinned_threads = self
                     .pinned_threads_by_uin
+                    .get(next_uin)
+                    .cloned()
+                    .unwrap_or_default();
+                self.later_threads = self
+                    .later_threads_by_uin
                     .get(next_uin)
                     .cloned()
                     .unwrap_or_default();
@@ -2292,6 +2315,7 @@ impl AppSettings {
                 self.save_account_preferences(next_uin);
             } else {
                 self.pinned_threads.clear();
+                self.later_threads.clear();
                 self.muted_threads.clear();
                 self.hidden_threads.clear();
                 self.thread_labels.clear();
@@ -2301,6 +2325,7 @@ impl AppSettings {
             }
         } else {
             self.pinned_threads.clear();
+            self.later_threads.clear();
             self.muted_threads.clear();
             self.hidden_threads.clear();
             self.thread_labels.clear();
@@ -2308,6 +2333,7 @@ impl AppSettings {
             self.active_chat_folder.clear();
         }
         self.pinned_threads = crate::chat::sanitize_pinned_thread_ids(&self.pinned_threads);
+        self.later_threads = crate::chat::sanitize_pinned_thread_ids(&self.later_threads);
         self.normalize_muted_threads_at(now_unix);
     }
 

@@ -22,15 +22,15 @@ use serde_json::json;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Mutex;
-use zalo_rust::account_manager::{
+use olaz::account_manager::{
     delete_saved_account, list_saved_accounts, save_current_account_snapshot, switch_to_account,
 };
-use zalo_rust::data_dir;
-use zalo_rust::feed::{
+use olaz::data_dir;
+use olaz::feed::{
     format_vn_timestamp_ms, load_real_timeline_from_sqlite, normalize_social_media_url, packet,
     reaction_id_to_label, FeedAuthor, FeedItem, FeedReaction, SocialUserProfile,
 };
-use zalo_rust::updater;
+use olaz::updater;
 
 static TEMP_SEQ: AtomicU64 = AtomicU64::new(1);
 static CWD_LOCK: Mutex<()> = Mutex::new(());
@@ -506,12 +506,12 @@ fn qa_multi_account_snapshot_list_switch_and_delete_lifecycle() {
 
         // Chuyển đổi nhanh từ tài khoản 2 sang tài khoản 1 (cô lập, không tạo lại cache chung ở root)
         switch_to_account("222000222", "111000111").unwrap();
-        assert_eq!(zalo_rust::account_manager::active_uin(), "111000111");
+        assert_eq!(olaz::account_manager::active_uin(), "111000111");
 
         let raw_s1 = std::fs::read_to_string("session.json").unwrap();
-        assert!(zalo_rust::session_vault::is_vault_envelope(&raw_s1));
+        assert!(olaz::session_vault::is_vault_envelope(&raw_s1));
         let active_session =
-            zalo_rust::session_vault::read_session_value(std::path::Path::new("session.json"))
+            olaz::session_vault::read_session_value(std::path::Path::new("session.json"))
                 .unwrap();
         assert_eq!(active_session["login"]["uin"], "111000111");
         assert!(!std::path::Path::new("threads_cache.json").exists());
@@ -527,11 +527,11 @@ fn qa_multi_account_snapshot_list_switch_and_delete_lifecycle() {
 
         // Chuyển ngược lại sang tài khoản 2 để xác nhận dữ liệu cả hai bên vẫn cô lập toàn vẹn
         switch_to_account("111000111", "222000222").unwrap();
-        assert_eq!(zalo_rust::account_manager::active_uin(), "222000222");
+        assert_eq!(olaz::account_manager::active_uin(), "222000222");
         let raw_s2 = std::fs::read_to_string("session.json").unwrap();
-        assert!(zalo_rust::session_vault::is_vault_envelope(&raw_s2));
+        assert!(olaz::session_vault::is_vault_envelope(&raw_s2));
         let active_session_2 =
-            zalo_rust::session_vault::read_session_value(std::path::Path::new("session.json"))
+            olaz::session_vault::read_session_value(std::path::Path::new("session.json"))
                 .unwrap();
         assert_eq!(active_session_2["login"]["uin"], "222000222");
         assert_eq!(
@@ -576,7 +576,7 @@ fn qa_cross_platform_data_dir_and_profile_isolation() {
             .unwrap();
     assert_eq!(
         mac_path,
-        PathBuf::from("/Users/tester/Library/Application Support/ctdozlite")
+        PathBuf::from("/Users/tester/Library/Application Support/olaz")
     );
     assert!(mac_priv);
 
@@ -591,7 +591,7 @@ fn qa_cross_platform_data_dir_and_profile_isolation() {
     .unwrap();
     assert_eq!(
         prof_mac,
-        PathBuf::from("/Users/tester/Library/Application Support/ctdozlite/profiles/work_account_01")
+        PathBuf::from("/Users/tester/Library/Application Support/olaz/profiles/work_account_01")
     );
     assert!(prof_priv);
 
@@ -605,7 +605,7 @@ fn qa_cross_platform_data_dir_and_profile_isolation() {
     .unwrap();
     assert_eq!(
         prof_linux,
-        linux_home.join(".local/share/ctdozlite/profiles/acc_2")
+        linux_home.join(".local/share/olaz/profiles/acc_2")
     );
     assert!(prof_linux_priv);
 
@@ -782,11 +782,11 @@ fn qa_updater_asset_selection_and_transactional_rollback() {
 
 #[test]
 fn qa_emoji_to_tex_key_known_and_unknown() {
-    assert_eq!(zalo_rust::gui::emoji_to_tex_key("👍"), "like");
-    assert_eq!(zalo_rust::gui::emoji_to_tex_key("❤️"), "heart");
-    assert_eq!(zalo_rust::gui::emoji_to_tex_key("🤔"), "");
-    assert_eq!(zalo_rust::gui::emoji_to_tex_key("🔥"), "");
-    for (emoji, tex_key, _) in zalo_rust::gui::REACTION_LIST {
-        assert_eq!(zalo_rust::gui::emoji_to_tex_key(emoji), tex_key);
+    assert_eq!(olaz::gui::emoji_to_tex_key("👍"), "like");
+    assert_eq!(olaz::gui::emoji_to_tex_key("❤️"), "heart");
+    assert_eq!(olaz::gui::emoji_to_tex_key("🤔"), "");
+    assert_eq!(olaz::gui::emoji_to_tex_key("🔥"), "");
+    for (emoji, tex_key, _) in olaz::gui::REACTION_LIST {
+        assert_eq!(olaz::gui::emoji_to_tex_key(emoji), tex_key);
     }
 }

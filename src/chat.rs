@@ -12239,6 +12239,103 @@ pub async fn update_pinned_conversation(
     Ok(s.maybe_decrypt(resp, s.session_key_bytes()).await)
 }
 
+/// Build the `addUnreadMark` / `removeUnreadMark` payload (Zalo Web `MarkUnreadFetcher`).
+/// `add`: `convsGroup`/`convsUser` hold `{id, cliMsgId, fromUid, ts}` entries;
+/// `remove`: id arrays plus `{id, ts}` data arrays.
+pub fn build_unread_mark_payload(
+    thread_id: &str,
+    is_group: bool,
+    unread: bool,
+    cli_msg_id: &str,
+    from_uid: &str,
+    ts_ms: i64,
+) -> Value {
+    let clean = if is_group {
+        canonical_group_id(thread_id)
+    } else {
+        thread_id
+            .trim_start_matches("oneone/")
+            .trim_start_matches("oneone_")
+            .trim_start_matches('u')
+            .trim_start_matches('U')
+            .trim()
+            .to_string()
+    };
+    if unread {
+        let entry = json!({
+            "id": clean,
+            "cliMsgId": if cli_msg_id.trim().is_empty() { "-1" } else { cli_msg_id },
+            "fromUid": if from_uid.trim().is_empty() { "-1" } else { from_uid },
+            "ts": ts_ms
+        });
+        if is_group {
+            json!({
+                "convsGroup": [entry],
+                "convsUser": []
+            })
+        } else {
+            json!({
+                "convsGroup": [],
+                "convsUser": [entry]
+            })
+        }
+    } else if is_group {
+        json!({
+            "convsGroup": [clean.clone()],
+            "convsUser": [],
+            "convsGroupData": [{"id": clean, "ts": ts_ms}],
+            "convsUserData": []
+        })
+    } else {
+        json!({
+            "convsGroup": [],
+            "convsUser": [clean.clone()],
+            "convsGroupData": [],
+            "convsUserData": [{"id": clean, "ts": ts_ms}]
+        })
+    }
+}
+
+fn latest_unread_mark_meta(s: &Session, thread_id: &str) -> (String, String) {
+    let uin = s
+        .login
+        .as_ref()
+        .map(|l| l.uin.as_str())
+        .unwrap_or_default();
+    if !crate::account_manager::is_safe_uin(uin) {
+        return (String::new(), String::new());
+    }
+    let db = crate::store::db_path_for_account(uin);
+    let Ok(store) = crate::store::MessageStore::open(&db) else {
+        return (String::new(), String::new());
+    };
+    let Ok(rows) = store.messages_for(thread_id, 10) else {
+        return (String::new(), String::new());
+    };
+    let Some(last) = rows
+        .iter()
+        .rev()
+        .find(|m| !m.is_outgoing && !m.sender_id.is_empty())
+    else {
+        return (String::new(), String::new());
+    };
+    let cli = serde_json::from_str::<Value>(&last.raw_json)
+        .ok()
+        .and_then(|value| {
+            value
+                .get("cliMsgId")
+                .or_else(|| value.get("cli_msg_id"))
+                .and_then(|id| match id {
+                    Value::String(text) => Some(text.trim().to_string()),
+                    Value::Number(number) => Some(number.to_string()),
+                    _ => None,
+                })
+        })
+        .filter(|id| !id.is_empty())
+        .unwrap_or_else(|| last.msg_id.clone());
+    (cli, last.sender_id.clone())
+}
+
 /// Mark a conversation as unread or read (`addMarkAsUnread` / `removeMarkAsUnread` @ `compact-app-pc.js:14299958`, cmd `12013` / `12014`).
 pub async fn set_unread_mark(
     s: &Session,
@@ -12249,39 +12346,37 @@ pub async fn set_unread_mark(
     if s.login.is_none() {
         anyhow::bail!("chưa đăng nhập");
     }
-    let clean = thread_id
-        .trim_start_matches("group_")
-        .trim_start_matches('g')
-        .trim_start_matches('G')
-        .trim();
-    let (convs_group, convs_user) = if is_group {
-        (vec![clean], Vec::<&str>::new())
+    let ts_ms = crate::login::unix_now() * 1000;
+    let (cli_msg_id, from_uid) = if unread {
+        latest_unread_mark_meta(s, thread_id)
     } else {
-        (Vec::<&str>::new(), vec![clean])
+        (String::new(), String::new())
     };
-    let (path, inner) = if unread {
-        (
-            "/api/conv/addUnreadMark",
-            json!({
-                "convsGroup": convs_group,
-                "convsUser": convs_user,
-                "imei": s.imei
-            }),
-        )
-    } else {
-        (
-            "/api/conv/removeUnreadMark",
-            json!({
-                "convsGroup": convs_group,
-                "convsUser": convs_user,
-                "convsGroupData": [],
-                "convsUserData": []
-            }),
-        )
-    };
+    let mut inner = build_unread_mark_payload(
+        thread_id,
+        is_group,
+        unread,
+        &cli_msg_id,
+        &from_uid,
+        ts_ms,
+    );
+    if let Some(obj) = inner.as_object_mut() {
+        if unread {
+            obj.insert("imei".into(), json!(s.imei));
+        }
+    }
     let outer = json!({ "param": inner.to_string() });
     let params = s.encoded_params(&outer)?;
-    let url = format!("{}{path}?{}", s.domains.conversation, s.common_params());
+    let url = format!(
+        "{}{}?{}",
+        s.domains.conversation.trim_end_matches('/'),
+        if unread {
+            "/api/conv/addUnreadMark"
+        } else {
+            "/api/conv/removeUnreadMark"
+        },
+        s.common_params()
+    );
     let resp = s.post_form(&url, format!("params={params}")).await?;
     Ok(s.maybe_decrypt(resp, s.session_key_bytes()).await)
 }

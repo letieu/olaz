@@ -1,13 +1,13 @@
 use serde_json::json;
 use std::collections::{HashMap, HashSet};
-use zalo_rust::chat::{
+use olaz::chat::{
     apply_pinned_threads, is_in_stranger_box, is_stranger_thread, merge_previews,
     parse_pinned_conversations, parse_pinned_conversations_checked,
     prune_invalid_placeholder_threads, resolve_thread_preview_source, sanitize_pinned_thread_ids,
     summarize_stranger_box, ChatMessage, Thread,
 };
-use zalo_rust::gui::sanitize_sidebar_preview_text;
-use zalo_rust::store::{MessageStore, StoredMessage, StoredThread};
+use olaz::gui::sanitize_sidebar_preview_text;
+use olaz::store::{MessageStore, StoredMessage, StoredThread};
 
 fn make_thread(id: &str, name: &str, is_group: bool) -> Thread {
     Thread {

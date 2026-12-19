@@ -7,12 +7,12 @@ use std::sync::Arc;
 use std::time::Duration;
 use tokio::io::AsyncWriteExt;
 use tokio::sync::Mutex;
-use zalo_rust::api_mcp::{
+use olaz::api_mcp::{
     handle_mcp_request, handle_mcp_request_bound, handle_rest_request, read_http_request,
     run_local_http_server,
 };
-use zalo_rust::session::{LoginInfo, Session};
-use zalo_rust::store::{self, MessageStore, StoredMessage, StoredThread};
+use olaz::session::{LoginInfo, Session};
+use olaz::store::{self, MessageStore, StoredMessage, StoredThread};
 
 static NEXT_DIR: AtomicU64 = AtomicU64::new(0);
 
@@ -407,7 +407,7 @@ async fn scheduled_reads_leave_schema_uninitialized() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("history.db");
     let db = path.to_str().unwrap();
-    assert!(zalo_rust::scheduler::list_pending_scheduled(db, None)
+    assert!(olaz::scheduler::list_pending_scheduled(db, None)
         .unwrap()
         .is_empty());
 

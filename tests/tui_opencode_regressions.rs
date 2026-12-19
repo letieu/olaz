@@ -3,7 +3,7 @@
 //! Pure offline unit checks; no network, no real session, and no mock chat/user data.
 
 use ratatui::layout::Rect;
-use zalo_rust::tui::{
+use olaz::tui::{
     filter_palette_commands, is_unresolved_global_id_ghost, rect_contains, sidebar_brand_height,
     sidebar_row_to_index, TuiApp, PALETTE_COMMANDS, SIDEBAR_ASCII_LOGO,
 };

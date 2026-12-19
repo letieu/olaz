@@ -1,5 +1,5 @@
 use eframe::egui::{Color32, ColorImage};
-use zalo_rust::gui::{
+use olaz::gui::{
     blur_qr_color_image, compute_login_layout, format_qr_error_summary, format_qr_remaining,
 };
 

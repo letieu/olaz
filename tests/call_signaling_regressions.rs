@@ -1,7 +1,7 @@
 use serde_json::json;
-use zalo_rust::call::{build_requestcall_401_body, format_call_init_error};
-use zalo_rust::endpoints;
-use zalo_rust::session::{redact_urls_in_text, Domains};
+use olaz::call::{build_requestcall_401_body, format_call_init_error};
+use olaz::endpoints;
+use olaz::session::{redact_urls_in_text, Domains};
 
 #[test]
 fn requestcall_401_preserves_video_type_request() {

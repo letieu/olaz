@@ -7,22 +7,22 @@ use aes::cipher::{BlockEncryptMut as _, KeyIvInit as _};
 use flate2::write::GzEncoder;
 use flate2::Compression;
 use serde_json::{json, Value};
-use zalo_rust::gui::{phone_sync_completion_message, sync_failure_reason_label};
-use zalo_rust::history_sync::{
+use olaz::gui::{phone_sync_completion_message, sync_failure_reason_label};
+use olaz::history_sync::{
     decompress_v1_xz_with_limit, decrypt_and_parse_v1_backup, finish_phone_sync,
     reset_for_account_switch, try_begin_phone_sync, validate_v1_toc_path,
     verify_v1_backup_checksum, BeginPhoneSyncOutcome, LimitedWriter, PhoneSyncProtocol,
     PhoneSyncReport, SyncV2Keys, TempDirGuard, MAX_V1_BACKUP_FILES, MAX_V1_TOC_NAME_LEN,
     PHONE_SYNC_IS_MANUAL, PHONE_SYNC_RUNNING,
 };
-use zalo_rust::store::{MessageStore, StoredMessage, StoredThread};
-use zalo_rust::sync_proto::{
+use olaz::store::{MessageStore, StoredMessage, StoredThread};
+use olaz::sync_proto::{
     decode_sync2_message_chunk, decompress_sync_payload, normalize_sync2_message,
     normalize_v1_chat_content, sync2_message_to_stored_message,
     try_decompress_sync_payload_with_limit, ZNoiseIdMap, MAX_SYNC_PAYLOAD_DECOMPRESSED_BYTES,
 };
-use zalo_rust::sync_state::SyncFailureReason;
-use zalo_rust::sync_v2_crypto::{
+use olaz::sync_state::SyncFailureReason;
+use olaz::sync_v2_crypto::{
     decrypt_message_cipher, decrypt_metadata_cipher, encrypt_message_cipher,
     reseal_metadata_cipher_payload, split_sync_v2_frames, SyncCurveKeyPair,
 };
@@ -755,8 +755,8 @@ fn publish_v2_session_rejects_stale_reset_and_account_switch() {
     let _guard = SYNC_GLOBAL_STATE_TEST_LOCK
         .lock()
         .unwrap_or_else(|e| e.into_inner());
-    use zalo_rust::account_manager::{account_epoch, set_active_uin};
-    use zalo_rust::history_sync::{
+    use olaz::account_manager::{account_epoch, set_active_uin};
+    use olaz::history_sync::{
         current_v2_session_generation, has_current_v2_session, publish_v2_session_if_current,
         reset_for_account_switch,
     };
@@ -828,7 +828,7 @@ fn committed_phone_imports_for_run_excludes_prior_counts_on_cloud_only() {
     let _guard = SYNC_GLOBAL_STATE_TEST_LOCK
         .lock()
         .unwrap_or_else(|e| e.into_inner());
-    use zalo_rust::history_sync::{
+    use olaz::history_sync::{
         add_sync_v2_imported_count, committed_phone_imports_for_run, reset_for_account_switch,
     };
 
@@ -914,7 +914,7 @@ fn phone_sync_epoch_token_blocks_cross_account_stale_completion_race() {
     let _guard = SYNC_GLOBAL_STATE_TEST_LOCK
         .lock()
         .unwrap_or_else(|e| e.into_inner());
-    use zalo_rust::account_manager::{account_epoch, set_active_uin};
+    use olaz::account_manager::{account_epoch, set_active_uin};
 
     reset_for_account_switch();
     set_active_uin("race_acct_a");
@@ -962,7 +962,7 @@ fn phone_sync_epoch_token_blocks_cross_account_stale_completion_race() {
 
 #[test]
 fn sanitize_sync_warning_strips_html_and_query_params_when_nginx_404_received() {
-    use zalo_rust::history_sync::sanitize_sync_warning;
+    use olaz::history_sync::sanitize_sync_warning;
 
     let raw_404 = concat!(
         "V2 WS & HTTP cmd 12888 đều thất bại: HTTP 404 Not Found from ",
@@ -988,7 +988,7 @@ fn sanitize_sync_warning_strips_html_and_query_params_when_nginx_404_received() 
 
 #[test]
 fn sanitize_sync_warning_returns_fallback_when_html_only() {
-    use zalo_rust::history_sync::sanitize_sync_warning;
+    use olaz::history_sync::sanitize_sync_warning;
 
     assert_eq!(
         sanitize_sync_warning("<html><body>404</body></html>"),
@@ -998,7 +998,7 @@ fn sanitize_sync_warning_returns_fallback_when_html_only() {
 
 #[test]
 fn sanitize_sync_warning_bounds_length_when_exceeding_max_chars() {
-    use zalo_rust::history_sync::sanitize_sync_warning;
+    use olaz::history_sync::sanitize_sync_warning;
 
     let exact_160 = "a".repeat(160);
     let out_160 = sanitize_sync_warning(&exact_160);
@@ -1050,7 +1050,7 @@ fn phone_sync_completion_message_sanitizes_warning_when_partial_failure_occurs()
 
 #[test]
 fn v2_error_status_note_deduplicates_502_notices_when_sync_running() {
-    use zalo_rust::history_sync::v2_error_status_note;
+    use olaz::history_sync::v2_error_status_note;
 
     let first_502 = v2_error_status_note(502, false, 0, true, false, "Điện thoại báo lỗi đồng bộ");
     assert!(first_502.as_deref().is_some_and(|s| s.starts_with('⏳')));
@@ -1080,7 +1080,7 @@ fn v2_error_status_note_deduplicates_502_notices_when_sync_running() {
 
 #[test]
 fn v2_error_status_note_selects_progress_suppression_or_completion_for_non_502_errors() {
-    use zalo_rust::history_sync::v2_error_status_note;
+    use olaz::history_sync::v2_error_status_note;
 
     let other_partial = v2_error_status_note(503, false, 100, true, false, "temp");
     assert!(other_partial
@@ -1098,7 +1098,7 @@ fn v2_error_status_note_selects_progress_suppression_or_completion_for_non_502_e
 
 #[test]
 fn v2_error_status_note_sanitizes_html_and_query_params_on_fatal_non_502_warning() {
-    use zalo_rust::history_sync::v2_error_status_note;
+    use olaz::history_sync::v2_error_status_note;
 
     let raw_html_msg = "HTTP 500 Internal Server Error from https://chat.zalo.me/sync?zpw_ver=697 <html><body>boom</body></html>";
     let fatal_note = v2_error_status_note(500, true, 0, false, false, raw_html_msg)
@@ -1112,8 +1112,8 @@ fn v2_error_status_note_sanitizes_html_and_query_params_on_fatal_non_502_warning
 #[test]
 fn filter_queries_excluding_partitions_omits_excluded_when_set_non_empty() {
     use std::collections::HashSet;
-    use zalo_rust::chat::Sync2QuerySpec;
-    use zalo_rust::history_sync::filter_queries_excluding_partitions;
+    use olaz::chat::Sync2QuerySpec;
+    use olaz::history_sync::filter_queries_excluding_partitions;
 
     let queries = vec![
         Sync2QuerySpec {
@@ -1146,11 +1146,11 @@ fn filter_queries_excluding_partitions_omits_excluded_when_set_non_empty() {
 #[test]
 fn stage0_verified_empty_502_partitions_keeps_unanswered_peer_when_single_indexed_502_received() {
     use std::time::{Duration, Instant};
-    use zalo_rust::chat::{Sync2QuerySpec, SyncControlEventV2};
-    use zalo_rust::history_sync::{
+    use olaz::chat::{Sync2QuerySpec, SyncControlEventV2};
+    use olaz::history_sync::{
         filter_queries_excluding_partitions, stage0_verified_empty_502_partitions,
     };
-    use zalo_rust::sync_state::{SyncSessionOptions, SyncV2SessionState};
+    use olaz::sync_state::{SyncSessionOptions, SyncV2SessionState};
 
     let preview_chunk = vec![
         Sync2QuerySpec {
@@ -1220,11 +1220,11 @@ fn stage0_verified_empty_502_partitions_keeps_unanswered_peer_when_single_indexe
 #[test]
 fn stage0_verified_empty_502_partitions_excludes_chunk_when_all_indexed_502_verified() {
     use std::time::{Duration, Instant};
-    use zalo_rust::chat::{Sync2QuerySpec, SyncControlEventV2};
-    use zalo_rust::history_sync::{
+    use olaz::chat::{Sync2QuerySpec, SyncControlEventV2};
+    use olaz::history_sync::{
         filter_queries_excluding_partitions, stage0_verified_empty_502_partitions,
     };
-    use zalo_rust::sync_state::{SyncSessionOptions, SyncV2SessionState};
+    use olaz::sync_state::{SyncSessionOptions, SyncV2SessionState};
 
     let preview_chunk = vec![
         Sync2QuerySpec {
@@ -1298,9 +1298,9 @@ fn stage0_verified_empty_502_partitions_excludes_chunk_when_all_indexed_502_veri
 #[test]
 fn stage0_verified_empty_502_partitions_keeps_chunk_when_mixed_error_codes_received() {
     use std::time::{Duration, Instant};
-    use zalo_rust::chat::{Sync2QuerySpec, SyncControlEventV2};
-    use zalo_rust::history_sync::stage0_verified_empty_502_partitions;
-    use zalo_rust::sync_state::{SyncSessionOptions, SyncV2SessionState};
+    use olaz::chat::{Sync2QuerySpec, SyncControlEventV2};
+    use olaz::history_sync::stage0_verified_empty_502_partitions;
+    use olaz::sync_state::{SyncSessionOptions, SyncV2SessionState};
 
     let preview_chunk = vec![
         Sync2QuerySpec {
@@ -1358,9 +1358,9 @@ fn stage0_verified_empty_502_partitions_keeps_chunk_when_mixed_error_codes_recei
 #[test]
 fn stage0_verified_empty_502_partitions_keeps_chunk_when_duplicate_idx_carries_non_502_error() {
     use std::time::{Duration, Instant};
-    use zalo_rust::chat::{Sync2QuerySpec, SyncControlEventV2};
-    use zalo_rust::history_sync::stage0_verified_empty_502_partitions;
-    use zalo_rust::sync_state::{SyncSessionOptions, SyncV2SessionState};
+    use olaz::chat::{Sync2QuerySpec, SyncControlEventV2};
+    use olaz::history_sync::stage0_verified_empty_502_partitions;
+    use olaz::sync_state::{SyncSessionOptions, SyncV2SessionState};
 
     let preview_chunk = vec![
         Sync2QuerySpec {
@@ -1428,7 +1428,7 @@ fn stage0_verified_empty_502_partitions_keeps_chunk_when_duplicate_idx_carries_n
 
 #[test]
 fn format_v2_fallback_diagnostic_omits_v1_switch_suffix_when_continuing_v2() {
-    use zalo_rust::history_sync::format_v2_fallback_diagnostic;
+    use olaz::history_sync::format_v2_fallback_diagnostic;
 
     let msg = format_v2_fallback_diagnostic("Sync V2 hết thời gian chờ kết nối ban đầu (10s)", false);
     assert_eq!(msg, "Sync V2 hết thời gian chờ kết nối ban đầu (10s)");
@@ -1437,7 +1437,7 @@ fn format_v2_fallback_diagnostic_omits_v1_switch_suffix_when_continuing_v2() {
 
 #[test]
 fn format_v2_fallback_diagnostic_appends_v1_switch_suffix_when_switching_to_v1() {
-    use zalo_rust::history_sync::format_v2_fallback_diagnostic;
+    use olaz::history_sync::format_v2_fallback_diagnostic;
 
     let short = format_v2_fallback_diagnostic("Sync V2 hết thời gian chờ kết nối ban đầu (10s)", true);
     assert_eq!(
@@ -1453,7 +1453,7 @@ fn format_v2_fallback_diagnostic_appends_v1_switch_suffix_when_switching_to_v1()
 
 #[test]
 fn discovery_page_failure_falls_back_to_v1_when_first_page_is_fallback_eligible() {
-    use zalo_rust::history_sync::{
+    use olaz::history_sync::{
         decide_discovery_page_failure, DiscoveryPageFailureAction, DiscoveryPageFailureKind,
     };
 
@@ -1465,7 +1465,7 @@ fn discovery_page_failure_falls_back_to_v1_when_first_page_is_fallback_eligible(
 
 #[test]
 fn discovery_page_failure_continues_with_completed_pages_when_later_page_fails_recoverably() {
-    use zalo_rust::history_sync::{
+    use olaz::history_sync::{
         decide_discovery_page_failure, DiscoveryPageFailureAction, DiscoveryPageFailureKind,
     };
 
@@ -1482,7 +1482,7 @@ fn discovery_page_failure_continues_with_completed_pages_when_later_page_fails_r
 
 #[test]
 fn discovery_page_failure_aborts_v2_on_first_page_non_socket_transient_wait_failure() {
-    use zalo_rust::history_sync::{
+    use olaz::history_sync::{
         decide_discovery_page_failure, DiscoveryPageFailureAction, DiscoveryPageFailureKind,
     };
 
@@ -1494,7 +1494,7 @@ fn discovery_page_failure_aborts_v2_on_first_page_non_socket_transient_wait_fail
 
 #[test]
 fn discovery_page_failure_aborts_v2_on_cancel_rejection_or_fatal_error() {
-    use zalo_rust::history_sync::{
+    use olaz::history_sync::{
         decide_discovery_page_failure, DiscoveryPageFailureAction, DiscoveryPageFailureKind,
     };
 
@@ -1514,7 +1514,7 @@ fn discovery_page_failure_aborts_v2_on_cancel_rejection_or_fatal_error() {
 
 #[test]
 fn discovery_socket_close_retries_within_bounds_then_falls_back_or_continues() {
-    use zalo_rust::history_sync::{
+    use olaz::history_sync::{
         classify_discovery_wait_failure, decide_discovery_page_failure,
         should_retry_discovery_socket_close, DiscoveryPageFailureAction, DiscoveryPageFailureKind,
         MAX_DISCOVERY_PAGE_WS_RETRIES, MAX_DISCOVERY_TOTAL_WS_RECOVERIES,

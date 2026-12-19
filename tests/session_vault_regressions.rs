@@ -1,6 +1,6 @@
 use serde_json::json;
-use zalo_rust::session::{LoginInfo, Session};
-use zalo_rust::session_vault::{
+use olaz::session::{LoginInfo, Session};
+use olaz::session_vault::{
     is_vault_envelope, open_session_json, read_session_uin, seal_session_json, VAULT_VERSION,
 };
 

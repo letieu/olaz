@@ -8,7 +8,7 @@ use std::time::{Duration, Instant};
 
 use serde_json::{json, Value};
 use tokio::sync::mpsc;
-use zalo_rust::chat::{
+use olaz::chat::{
     build_confirm_sync_msg_body, build_decrypt_global_noise_ids_body,
     build_sync_media_actions_body, build_sync_v2_payload_from_parts, build_znoise_ids_body,
     extract_sync_control_events_v2, parse_decrypt_global_noise_ids_response, parse_znoise_response,
@@ -16,12 +16,12 @@ use zalo_rust::chat::{
     SYNC2_MAX_QUERIES_PER_REQUEST, SYNC2_MAX_TS_RANGE_END, SYNC2_PRIORITY_HIGH,
     SYNC2_PRIORITY_NORMAL,
 };
-use zalo_rust::endpoints::{
+use olaz::endpoints::{
     is_trusted_zalo_cookie_host, is_trusted_zalo_download_url, service, AUTH, SYNC_ACTION,
 };
-use zalo_rust::history_sync::{dispatch_sync_v2_cmd_590_with, Cmd590DispatchResult};
-use zalo_rust::session::Session;
-use zalo_rust::socket::{
+use olaz::history_sync::{dispatch_sync_v2_cmd_590_with, Cmd590DispatchResult};
+use olaz::session::Session;
+use olaz::socket::{
     build_mobile_wakeup_body, build_sync_ack_delete_body, build_sync_request_body,
     clear_pending_sync_ack_waiters, complete_sync_ack_from_payload, decode_frame, encode_frame,
     is_conn_active, is_connected, next_sync_req_id, register_active_connection,
@@ -31,7 +31,7 @@ use zalo_rust::socket::{
     SYNC_DISPOSE_SUCCESS,
 };
 
-use zalo_rust::sync_proto::{
+use olaz::sync_proto::{
     backfill_sync2_partition_quotes, decode_sync2_conversation_chunk, decode_sync2_message_chunk,
     map_sync2_msg_type, normalize_mention_uid, normalize_sync2_conv_id,
     normalize_sync2_conversation, normalize_sync2_message, parse_partition_conv_id,
@@ -41,13 +41,13 @@ use zalo_rust::sync_proto::{
     MAX_ATTACHS_PER_MESSAGE, MAX_CONVERSATIONS_PER_CHUNK, MAX_MENTIONS_PER_MESSAGE,
     MAX_MESSAGES_PER_CHUNK, MAX_PARTITIONS_PER_CHUNK, MAX_SYNC_PAYLOAD_DECOMPRESSED_BYTES,
 };
-use zalo_rust::sync_state::{
+use olaz::sync_state::{
     compute_resumed_batch_wait_ms, BatchWaitKind, BatchWaitTimer, SyncFailureReason,
     SyncSessionOptions, SyncSessionRegistry, SyncSessionStep, SyncV2SessionState,
     BATCH_TYPE_MESSAGE, BATCH_TYPE_METADATA_EMBEDDED, SYNC_BATCH_TIMEOUT_MS,
     SYNC_IDLE_RESUME_FLOOR_MS, SYNC_V2_FALLBACK_ERR_1034, SYNC_V2_FALLBACK_ERR_211,
 };
-use zalo_rust::sync_v2_crypto::{
+use olaz::sync_v2_crypto::{
     split_sync_v2_frames, Sync2SessionRecord, SyncCurveKeyPair,
 };
 
@@ -1204,7 +1204,7 @@ fn sync_v2_missing_is_last_after_metadata_fulfills_after_quiet_window() {
         },
         t0 + Duration::from_millis(100),
     ));
-    state.set_session_record(zalo_rust::sync_v2_crypto::Sync2SessionRecord {
+    state.set_session_record(olaz::sync_v2_crypto::Sync2SessionRecord {
         session_id: [1_u8; 32],
         session_key: [2_u8; 32],
         session_aad: 42,
@@ -1296,7 +1296,7 @@ fn sync_v2_error_only_grace_expiry_and_nested_ack_errors() {
 #[test]
 fn v1_user_confirm_rejection_stays_none_while_v2_transfer_status_is_always_some() {
     use serde_json::json;
-    use zalo_rust::chat::{extract_sync_control_events_v2, SyncControlEventV2};
+    use olaz::chat::{extract_sync_control_events_v2, SyncControlEventV2};
 
     let v1_reject_payload = json!({
         "controls": [{
@@ -1335,7 +1335,7 @@ fn v1_user_confirm_rejection_stays_none_while_v2_transfer_status_is_always_some(
 
 #[test]
 fn sync_v2_session_state_ignores_mismatch_sync_id_rejection() {
-    use zalo_rust::chat::SyncControlEventV2;
+    use olaz::chat::SyncControlEventV2;
 
     let t0 = Instant::now();
     let mut state = SyncV2SessionState::new(
@@ -1355,7 +1355,7 @@ fn sync_v2_session_state_ignores_mismatch_sync_id_rejection() {
 
 #[test]
 fn sync_v2_session_state_routes_empty_sync_id_rejection() {
-    use zalo_rust::chat::SyncControlEventV2;
+    use olaz::chat::SyncControlEventV2;
 
     let t0 = Instant::now();
     let mut state = SyncV2SessionState::new(
@@ -1438,7 +1438,7 @@ fn sync2_protobuf_decoders_enforce_element_caps_and_owned_decompress() {
 
 #[test]
 fn sync_v2_session_state_refreshes_last_activity_at_on_session_record_and_imported_messages() {
-    use zalo_rust::chat::SyncControlEventV2;
+    use olaz::chat::SyncControlEventV2;
 
     let t0 = Instant::now();
     let mut s1 = SyncV2SessionState::new(
@@ -1495,7 +1495,7 @@ fn sync_v2_session_state_refreshes_last_activity_at_on_session_record_and_import
 
 #[test]
 fn next_reconnect_backoff_resets_after_healthy_connection() {
-    use zalo_rust::socket::next_reconnect_backoff;
+    use olaz::socket::next_reconnect_backoff;
 
     assert_eq!(next_reconnect_backoff(1, None), (1, 2));
     assert_eq!(

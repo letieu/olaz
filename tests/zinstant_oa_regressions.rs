@@ -1,11 +1,11 @@
 use serde_json::json;
 use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicUsize, Ordering};
-use zalo_rust::chat::{
+use olaz::chat::{
     extract_oa_rich_card, is_allowed_zinstant_url, parse_zinstant_html, ChatMessage, OaRichCard,
 };
-use zalo_rust::message_model::{MessageKind, WireMessageRef};
-use zalo_rust::store::{MessageStore, StoredMessage};
+use olaz::message_model::{MessageKind, WireMessageRef};
+use olaz::store::{MessageStore, StoredMessage};
 
 fn temp_db_path(tag: &str) -> std::path::PathBuf {
     static NEXT: AtomicUsize = AtomicUsize::new(0);
@@ -243,7 +243,7 @@ fn effective_oa_card_upgrades_bare_cached_message_and_persists_in_store() {
 
 #[test]
 fn merge_thread_into_upgrades_missing_and_bare_oa_card() {
-    use zalo_rust::chat::{merge_thread_into, OaCardButton, Thread};
+    use olaz::chat::{merge_thread_into, OaCardButton, Thread};
 
     let rich_card = OaRichCard {
         card_type: "webcontent".to_string(),
@@ -344,7 +344,7 @@ fn merge_thread_into_upgrades_missing_and_bare_oa_card() {
 
 #[test]
 fn merge_thread_into_preserves_banner_only_link_thumb_without_link_url() {
-    use zalo_rust::chat::{merge_thread_into, Thread};
+    use olaz::chat::{merge_thread_into, Thread};
 
     let mut target = Thread {
         id: "oa_thread_banner".to_string(),
@@ -393,8 +393,8 @@ fn merge_thread_into_preserves_banner_only_link_thumb_without_link_url() {
 
 #[test]
 fn sqlite_upsert_does_not_clobber_richer_oa_card_and_updates_zinstant_siblings() {
-    use zalo_rust::chat::OaCardButton;
-    use zalo_rust::store::StoredThread;
+    use olaz::chat::OaCardButton;
+    use olaz::store::StoredThread;
 
     let mut store = MessageStore::open(":memory:").unwrap();
     let tid = "oa_sqlite_thread".to_string();
@@ -513,7 +513,7 @@ fn sqlite_upsert_does_not_clobber_richer_oa_card_and_updates_zinstant_siblings()
 
 #[test]
 fn oa_card_headline_and_copy_helpers_handle_bare_webcontent_and_crlf() {
-    use zalo_rust::gui::{
+    use olaz::gui::{
         classify_oa_banner_state, normalize_oa_card_copy, oa_card_has_banner,
         resolve_oa_card_header, OaBannerState,
     };

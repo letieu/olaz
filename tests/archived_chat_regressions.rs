@@ -10,8 +10,8 @@ use std::time::Duration;
 
 use reqwest::cookie::CookieStore;
 use serde_json::json;
-use zalo_rust::call::decode_polled_control_events;
-use zalo_rust::chat::{
+use olaz::call::decode_polled_control_events;
+use olaz::chat::{
     build_archived_chat_list_params, build_archived_chat_status_update_params,
     build_archived_chat_update_params, canonical_archived_thread_id, count_other_inbox_unread,
     evaluate_archived_resync_snapshot, extract_archived_chat_controls,
@@ -24,8 +24,8 @@ use zalo_rust::chat::{
     ArchivedChatListSnapshot, ArchivedMembershipState, ArchivedResyncEval, ArchivedResyncState,
     InboxTabFilter, SplitPriorityOptimisticState, SplitPriorityUpdateEffect, Thread,
 };
-use zalo_rust::endpoints;
-use zalo_rust::session::{is_valid_label_host, Domains, Session};
+use olaz::endpoints;
+use olaz::session::{is_valid_label_host, Domains, Session};
 
 fn sample_thread(id: &str, is_group: bool, hidden: bool) -> Thread {
     let mut t = Thread {

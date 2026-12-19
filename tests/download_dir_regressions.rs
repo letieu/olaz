@@ -2,9 +2,9 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 
 use tempfile::tempdir;
-use zalo_rust::account_manager::os_downloads_dir;
-use zalo_rust::chat::resolve_attachment_file_name;
-use zalo_rust::storage_manager::{
+use olaz::account_manager::os_downloads_dir;
+use olaz::chat::resolve_attachment_file_name;
+use olaz::storage_manager::{
     cache_dir_for, copy_file_to_user_download_dir, create_unique_file_atomic,
     ensure_media_category_dir, ensure_user_download_dir, ensure_writable_download_dir,
     resolve_user_download_dir_path, sanitize_media_file_name, set_storage_root,

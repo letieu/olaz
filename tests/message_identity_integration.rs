@@ -1,6 +1,6 @@
 use serde_json::json;
-use zalo_rust::chat::{merge_thread_into, ChatMessage, Thread};
-use zalo_rust::message_model::{DeliveryState, WireMessageRef};
+use olaz::chat::{merge_thread_into, ChatMessage, Thread};
+use olaz::message_model::{DeliveryState, WireMessageRef};
 
 fn message(id: &str, client: &str) -> ChatMessage {
     ChatMessage {
@@ -117,27 +117,27 @@ fn merging_restored_media_does_not_revive_a_recalled_outgoing_message() {
     let mut backup = restored("backup:local", "42");
     backup.sticker_id = Some(1);
     backup.link_url = Some("https://example.invalid/photo".into());
-    backup.kind = zalo_rust::message_model::MessageKind::Sticker;
+    backup.kind = olaz::message_model::MessageKind::Sticker;
     let mut target = thread(vec![recalled]);
     merge_thread_into(&mut target, thread(vec![backup]), false);
     let recalled = &target.messages[0];
     assert!(recalled.backup_media_ref.is_none());
     assert!(recalled.sticker_id.is_none());
     assert!(recalled.link_url.is_none());
-    assert_eq!(recalled.kind, zalo_rust::message_model::MessageKind::Text);
+    assert_eq!(recalled.kind, olaz::message_model::MessageKind::Text);
 }
 
 #[test]
 fn merging_restored_media_does_not_revive_a_vanished_message() {
     let mut vanished = message("backup-server", "");
-    zalo_rust::chat::apply_vanish_expiry(&mut vanished);
+    olaz::chat::apply_vanish_expiry(&mut vanished);
     let mut backup = restored("backup:local", "42");
     backup.sticker_id = Some(1);
     backup.link_url = Some("https://example.invalid/photo".into());
     let mut target = thread(vec![vanished]);
     merge_thread_into(&mut target, thread(vec![backup]), false);
     let vanished = &target.messages[0];
-    assert!(zalo_rust::chat::is_vanished_message(vanished));
+    assert!(olaz::chat::is_vanished_message(vanished));
     assert!(vanished.backup_media_ref.is_none());
     assert!(vanished.sticker_id.is_none());
     assert!(vanished.link_url.is_none());
@@ -293,7 +293,7 @@ fn repeated_large_merge_preserves_distinct_messages() {
 
 #[test]
 fn previews_preserve_distinct_server_ids_and_reconcile_exact_client_echoes() {
-    use zalo_rust::chat::merge_previews;
+    use olaz::chat::merge_previews;
     let mut threads = vec![thread(vec![
         message("server-a", "client-a"),
         message("out_local", "client-c"),
@@ -320,7 +320,7 @@ fn previews_preserve_distinct_server_ids_and_reconcile_exact_client_echoes() {
 #[test]
 fn group_history_preserves_distinct_server_ids_when_text_and_time_match() {
     let mut target = thread(vec![message("server-a", "client-a")]);
-    zalo_rust::chat::merge_group_history(
+    olaz::chat::merge_group_history(
         &mut target,
         &json!({"error_code":0,"data":{"messages":[
             {"msgId":"server-b","cliMsgId":"client-b","idTo":"contact-1","uidFrom":"0","ts":1_793_425_680_000_i64,"content":"Repeated text"}
@@ -332,7 +332,7 @@ fn group_history_preserves_distinct_server_ids_when_text_and_time_match() {
 #[test]
 fn preview_parser_retains_legacy_id_and_explicit_wire_namespaces() {
     let mut threads = vec![thread(Vec::new())];
-    zalo_rust::chat::merge_previews(
+    olaz::chat::merge_previews(
         &mut threads,
         &json!({"error_code":0,"data":[{"messages":[
             {"globalMsgId":"server-a","cliMsgId":"client-a","idTo":"contact-1","uidFrom":"0","content":"First"},
@@ -358,8 +358,8 @@ fn client_only_packets_are_idempotent_in_previews_and_group_history() {
     let mut threads = vec![thread(Vec::new())];
     let mut group = thread(Vec::new());
     for _ in 0..3 {
-        zalo_rust::chat::merge_previews(&mut threads, &previews);
-        zalo_rust::chat::merge_group_history(&mut group, &history);
+        olaz::chat::merge_previews(&mut threads, &previews);
+        olaz::chat::merge_group_history(&mut group, &history);
     }
     assert_eq!(threads[0].messages.len(), 1);
     assert_eq!(group.messages.len(), 1);
@@ -382,7 +382,7 @@ fn invalid_numeric_wire_ids_do_not_establish_identity() {
 
 #[test]
 fn legacy_stored_client_id_reconciles_without_changing_canonical_id() {
-    use zalo_rust::store::{persist_threads, MessageStore};
+    use olaz::store::{persist_threads, MessageStore};
     let mut store = MessageStore::open(":memory:").unwrap();
     persist_threads(&mut store, &[thread(vec![message("client-legacy", "")])]).unwrap();
     let mut threads = vec![thread(Vec::new())];
@@ -393,14 +393,14 @@ fn legacy_stored_client_id_reconciles_without_changing_canonical_id() {
     let response = json!({"error_code":0,"data":[{"messages":[
         {"globalMsgId":"server-a","cliMsgId":"client-legacy","idTo":"contact-1","uidFrom":"0","content":"Repeated text"}
     ]}]});
-    zalo_rust::chat::merge_previews(&mut threads, &response);
+    olaz::chat::merge_previews(&mut threads, &response);
     assert_eq!(threads[0].messages.len(), 1);
     assert_eq!(threads[0].messages[0].id, "client-legacy");
     assert_eq!(
         threads[0].messages[0].wire_ref.server_id,
         Some(json!("server-a"))
     );
-    zalo_rust::chat::merge_previews(&mut threads, &response);
+    olaz::chat::merge_previews(&mut threads, &response);
     assert_eq!(threads[0].messages.len(), 1);
 }
 
@@ -412,7 +412,7 @@ fn distinct_wire_server_ids_survive_when_legacy_client_alias_collides() {
         {"globalMsgId":"server-b","cliMsgId":"same-client","idTo":"contact-1","uidFrom":"0","content":"Repeated text"}
     ]}]});
     for _ in 0..2 {
-        zalo_rust::chat::merge_previews(&mut threads, &response);
+        olaz::chat::merge_previews(&mut threads, &response);
         assert_eq!(threads[0].messages.len(), 2);
     }
 }
@@ -427,7 +427,7 @@ fn timed(id: &str, ts: i64) -> ChatMessage {
 
 #[test]
 fn render_window_grows_only_by_rows_newer_than_its_newest() {
-    use zalo_rust::message_navigation::render_limit_after_merge as limit;
+    use olaz::message_navigation::render_limit_after_merge as limit;
     // The window held [b, d]; a merge added a above, c between and e below.
     let msgs: Vec<_> = [("a", 1), ("b", 2), ("c", 3), ("d", 4), ("e", 5)]
         .iter()
@@ -441,7 +441,7 @@ fn render_window_grows_only_by_rows_newer_than_its_newest() {
 
 #[test]
 fn render_window_ignores_rows_filling_gaps_below_its_top() {
-    use zalo_rust::message_navigation::render_limit_after_merge as limit;
+    use olaz::message_navigation::render_limit_after_merge as limit;
     // Just opened: 20 sparse rows under a 150-row window; socket sync fills 1 540 rows between them.
     let msgs: Vec<_> = (0..1560)
         .map(|i| timed(&i.to_string(), 1_700_000_000_000 + i * 1000))
@@ -451,7 +451,7 @@ fn render_window_ignores_rows_filling_gaps_below_its_top() {
 
 #[test]
 fn render_window_keeps_its_size_for_a_thread_that_was_empty() {
-    use zalo_rust::message_navigation::render_limit_after_merge as limit;
+    use olaz::message_navigation::render_limit_after_merge as limit;
     let msgs = vec![timed("a", 1_700_000_000_000), timed("b", 1_700_000_001_000)];
     assert_eq!(limit(&msgs, None, 150, 2, false), 150);
 }

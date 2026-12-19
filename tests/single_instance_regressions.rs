@@ -7,7 +7,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc;
 use std::time::Duration;
 
-use zalo_rust::single_instance::{
+use olaz::single_instance::{
     acquire, notify_running, show_window, take_show_request, Acquired, LOCK_FILE,
 };
 

@@ -3,7 +3,7 @@ use std::time::Duration;
 use ctdozlite_native_video_codec::{VideoDecoder, VideoEncoder};
 use ctdozlite_native_video_ingress::decode_queue::DecodeQueue;
 use ctdozlite_native_video_ingress::ingress::VideoIngress;
-use zalo_rust::media::{
+use olaz::media::{
     build_camera_ffmpeg_output_args, push_video_rtp_to_ingress, OutboundVideoQueue,
     VIDEO_REMB_BITRATE_BPS, VIDEO_TX_INTERVAL_MS,
 };
@@ -191,11 +191,11 @@ fn camera_ffmpeg_output_args_enable_low_latency_flush_and_quality_preset() {
 
 #[test]
 fn call_trace_respects_dev_mode_gate() {
-    zalo_rust::logger::init(false);
+    olaz::logger::init(false);
     if std::env::var_os("ZALO_CALL_TRACE").is_none() {
-        assert!(!zalo_rust::call::call_trace_enabled());
+        assert!(!olaz::call::call_trace_enabled());
     }
-    zalo_rust::logger::init(true);
-    assert!(zalo_rust::call::call_trace_enabled());
-    zalo_rust::logger::init(false);
+    olaz::logger::init(true);
+    assert!(olaz::call::call_trace_enabled());
+    olaz::logger::init(false);
 }

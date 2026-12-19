@@ -34,9 +34,9 @@ pub fn api_port(args: &[String]) -> Option<u16> {
 /// Where the default (non `--data-dir`) storage lives on each platform.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Platform<'a> {
-    /// `~/Library/Application Support/ctdozlite`.
+    /// `~/Library/Application Support/olaz`.
     MacOs,
-    /// `$XDG_DATA_HOME/ctdozlite`, else `~/.local/share/ctdozlite`.
+    /// `$XDG_DATA_HOME/olaz`, else `~/.local/share/olaz`.
     Linux { xdg_data_home: Option<&'a Path> },
     /// The working directory (legacy behaviour, kept for Windows).
     Other,
@@ -126,7 +126,7 @@ pub fn resolve(
     };
     let (base, is_private) = match platform {
         Platform::MacOs => (
-            absolute_home()?.join("Library/Application Support/ctdozlite"),
+            absolute_home()?.join("Library/Application Support/olaz"),
             true,
         ),
         Platform::Linux { xdg_data_home } => {
@@ -137,7 +137,7 @@ pub fn resolve(
                 Some(dir) => dir.to_path_buf(),
                 None => absolute_home()?.join(".local/share"),
             };
-            (data_home.join("ctdozlite"), true)
+            (data_home.join("olaz"), true)
         }
         Platform::Other => (cwd.to_path_buf(), false),
     };
@@ -199,10 +199,14 @@ pub fn initialize(args: &[String]) -> Result<PathBuf> {
     let (path, private) = resolve(args, &cwd, &executable, home.as_deref(), platform)?;
     #[cfg(windows)]
     let path = windows::select(args, &cwd, path, private)?;
-    if matches!(platform, Platform::Linux { .. }) && !has_explicit_data_dir(args) {
+    if matches!(platform, Platform::MacOs | Platform::Linux { .. }) && !has_explicit_data_dir(args) {
         // Before 0.1.3 Linux stored everything in the working directory, so data sits in
         // whichever folder the app was started from (usually HOME for menu launches).
-        let candidates = legacy_candidates(&path, &cwd, home.as_deref());
+        // Earlier app names (`tilde`, `ctdozlite`) keep their data in sibling folders.
+        let mut candidates = legacy_named_candidates(&path);
+        if matches!(platform, Platform::Linux { .. }) {
+            candidates.extend(legacy_candidates(&path, &cwd, home.as_deref()));
+        }
         match migrate_legacy_data(&path, &candidates) {
             Ok(Some(from)) => eprintln!(
                 "📦 Đã chuyển dữ liệu cũ từ {} sang {} (bản gốc vẫn được giữ nguyên)",
@@ -219,6 +223,26 @@ pub fn initialize(args: &[String]) -> Result<PathBuf> {
     std::env::set_current_dir(&path)
         .with_context(|| format!("Không chọn được thư mục dữ liệu {}", path.display()))?;
     Ok(path)
+}
+
+/// Sibling data folders from earlier app names (`tilde`, `ctdozlite`) for the default
+/// `~/.../olaz` location, keeping any trailing `profiles/<name>` segment.
+fn legacy_named_candidates(target: &Path) -> Vec<PathBuf> {
+    const LEGACY: [&str; 2] = ["tilde", "ctdozlite"];
+    let mut out = Vec::new();
+    let mut prefix = PathBuf::new();
+    for comp in target.components() {
+        let next = prefix.join(comp);
+        if comp.as_os_str() == "olaz" {
+            let suffix = target.strip_prefix(&next).unwrap_or(Path::new(""));
+            for legacy in LEGACY {
+                out.push(next.with_file_name(legacy).join(suffix));
+            }
+            break;
+        }
+        prefix = next;
+    }
+    out
 }
 
 fn has_explicit_data_dir(args: &[String]) -> bool {
@@ -325,7 +349,7 @@ pub fn migrate_legacy_data(target: &Path, candidates: &[PathBuf]) -> Result<Opti
     std::fs::create_dir_all(parent)
         .with_context(|| format!("Không tạo được {}", parent.display()))?;
     let staging = parent.join(format!(
-        ".ctdozlite-migrating-{}-{}",
+        ".olaz-migrating-{}-{}",
         std::process::id(),
         NEXT_FILE.fetch_add(1, Ordering::Relaxed)
     ));

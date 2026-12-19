@@ -1,10 +1,10 @@
-use zalo_rust::chat::{ChatMessage, Thread, VanishSetting};
-use zalo_rust::history_sync::{
+use olaz::chat::{ChatMessage, Thread, VanishSetting};
+use olaz::history_sync::{
     compute_local_db_window, decide_history_load_outcome, history_window_edge, is_server_msg_id,
     next_cloud_page_action, next_escalated_db_window, oldest_server_msg_id,
     should_auto_hydrate_thread, trim_below_window, CloudPageAction, HistoryLoadOutcome,
 };
-use zalo_rust::store::{persist_received_messages, MessageStore, StoredMessage, StoredThread};
+use olaz::store::{persist_received_messages, MessageStore, StoredMessage, StoredThread};
 
 fn sample_stored_msg(thread_id: &str, msg_id: &str, text: &str, ts: i64) -> StoredMessage {
     StoredMessage {
@@ -334,7 +334,7 @@ fn history_load_trims_a_stale_block_held_below_the_window() {
     let raw = store.hydrate_single_thread(&mut loaded, load_limit).unwrap();
     let edge = history_window_edge(true, raw, load_limit, &loaded.messages).unwrap();
     // GUI side: merge, then trim.
-    zalo_rust::chat::merge_thread_into(&mut held, loaded, true);
+    olaz::chat::merge_thread_into(&mut held, loaded, true);
     trim_below_window(&mut held.messages, edge);
     assert_eq!(held.messages.len(), load_limit);
     assert_eq!(held.messages.first().unwrap().id, row(1001).id);

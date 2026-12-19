@@ -10,17 +10,17 @@ use image::{ImageFormat, Rgba, RgbaImage};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpListener;
 
-use zalo_rust::chat::{
+use olaz::chat::{
     apply_vanish_expiry, merge_group_history, ChatMessage, Thread, VANISH_EXPIRED_TEXT,
 };
-use zalo_rust::location::{
+use olaz::location::{
     build_map_http_client, decode_map_tile_png, fetch_and_stitch_map_preview,
     fetch_map_tile_bounded, prune_map_tile_cache, tile_cache_path, LocationData, MapPreviewRequest,
     MAP_TILE_MAX_BYTES, MAP_TILE_MAX_DIM, MAP_USER_AGENT, TILE_SIZE,
 };
-use zalo_rust::media_resources::MediaError;
-use zalo_rust::message_model::MessageKind;
-use zalo_rust::store::{persist_threads, MessageStore, StoredMessage};
+use olaz::media_resources::MediaError;
+use olaz::message_model::MessageKind;
+use olaz::store::{persist_threads, MessageStore, StoredMessage};
 
 fn make_synthetic_png(rgba: [u8; 4]) -> Vec<u8> {
     let img = RgbaImage::from_pixel(TILE_SIZE, TILE_SIZE, Rgba(rgba));
@@ -532,7 +532,7 @@ mod location_unit_tests {
 
     use image::{Rgba, RgbaImage};
     use serde_json::json;
-    use zalo_rust::location::*;
+    use olaz::location::*;
 
     #[test]
     fn parse_standard_vietnamese_coordinate_text() {
@@ -851,7 +851,7 @@ fn wire_location_skips_invalid_href_and_uses_map_url_alias() {
             "title": "Hồ Gươm"
         });
         let raw_msg = serde_json::json!({ "msgType": "chat.location" });
-        let loc = zalo_rust::location::extract_location_from_wire(
+        let loc = olaz::location::extract_location_from_wire(
             Some(&raw_content),
             &raw_msg,
             "chat.location",
@@ -928,7 +928,7 @@ fn tui_location_body_preserves_surrounding_text_and_label_mismatch() {
         text: "Hẹn lúc 18h tại https://www.google.com/maps?q=10.776900,106.700900".to_string(),
         ..Default::default()
     };
-    let rendered = zalo_rust::tui::format_tui_message_body(&prose_msg);
+    let rendered = olaz::tui::format_tui_message_body(&prose_msg);
     assert!(
         rendered.contains("Hẹn lúc 18h tại"),
         "surrounding prose must stay visible: {rendered}"
@@ -951,7 +951,7 @@ fn tui_location_body_preserves_surrounding_text_and_label_mismatch() {
         }),
         ..Default::default()
     };
-    let rendered_labeled = zalo_rust::tui::format_tui_message_body(&labeled_msg);
+    let rendered_labeled = olaz::tui::format_tui_message_body(&labeled_msg);
     assert!(
         rendered_labeled.contains("Tọa độ (10.776900, 106.700900)"),
         "original text not present in labeled badge must remain visible: {rendered_labeled}"
@@ -974,7 +974,7 @@ fn tui_location_body_preserves_surrounding_text_and_label_mismatch() {
         }),
         ..Default::default()
     };
-    let rendered_placeholder = zalo_rust::tui::format_tui_message_body(&placeholder_msg);
+    let rendered_placeholder = olaz::tui::format_tui_message_body(&placeholder_msg);
     assert_eq!(
         rendered_placeholder,
         "[Vị trí] Nhà hàng A (10.776900, 106.700900) [o: Mở bản đồ]"
@@ -1069,7 +1069,7 @@ fn hydrate_single_thread_restores_structured_location_metadata() {
 fn sqlite_hydration_ignores_deleted_and_vanished_location_tombstones() {
     let mut store = MessageStore::open(":memory:").expect("open in-memory SQLite store");
     store
-        .upsert_thread(&zalo_rust::store::StoredThread {
+        .upsert_thread(&olaz::store::StoredThread {
             thread_id: "thread-tombstones".into(),
             name: "Tester".into(),
             is_group: false,
@@ -1114,7 +1114,7 @@ fn sqlite_hydration_ignores_deleted_and_vanished_location_tombstones() {
         assert_eq!(msg.kind, MessageKind::Text);
         assert_eq!(msg.location, None);
         assert_eq!(msg.resolved_location(), None);
-        assert_eq!(zalo_rust::tui::tui_openable_url(msg), None);
+        assert_eq!(olaz::tui::tui_openable_url(msg), None);
     }
 }
 
@@ -1327,9 +1327,9 @@ fn vanished_location_message_clears_location_and_is_not_openable_in_tui() {
     assert_eq!(msg.kind, MessageKind::Text);
     assert_eq!(msg.location, None);
     assert_eq!(msg.resolved_location(), None);
-    assert_eq!(zalo_rust::tui::tui_openable_url(&msg), None);
+    assert_eq!(olaz::tui::tui_openable_url(&msg), None);
     assert_eq!(
-        zalo_rust::tui::format_tui_message_body(&msg),
+        olaz::tui::format_tui_message_body(&msg),
         VANISH_EXPIRED_TEXT
     );
     assert!(!apply_vanish_expiry(&mut msg));
@@ -1347,9 +1347,9 @@ fn vanished_location_message_clears_location_and_is_not_openable_in_tui() {
         ..Default::default()
     };
     assert_eq!(stale_vanished.resolved_location(), None);
-    assert_eq!(zalo_rust::tui::tui_openable_url(&stale_vanished), None);
+    assert_eq!(olaz::tui::tui_openable_url(&stale_vanished), None);
     assert_eq!(
-        zalo_rust::tui::format_tui_message_body(&stale_vanished),
+        olaz::tui::format_tui_message_body(&stale_vanished),
         VANISH_EXPIRED_TEXT
     );
 

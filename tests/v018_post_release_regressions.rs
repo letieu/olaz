@@ -1,18 +1,18 @@
 use eframe::egui::{self, Color32, FontData, FontDefinitions, FontFamily, FontId, RawInput};
 use serde_json::json;
-use zalo_rust::call::{conf_is_on_mic_wire_value, group_audio_state_wire_value};
-use zalo_rust::chat::{
+use olaz::call::{conf_is_on_mic_wire_value, group_audio_state_wire_value};
+use olaz::chat::{
     build_native_voice_forward_params, build_seen_v2_request, extract_async_upload_controls,
     extract_status_seen_events, parse_voice_send_response, seen_receipt_target_for_thread,
     AsyncUploadDone, ChatMessage, NativeVoiceForward, Thread,
 };
-use zalo_rust::gui::{
+use olaz::gui::{
     avatar_cache_key, format_windows_tray_notification, resolve_popup_avatar_url,
     voice_duration_secs, TrayBubbleMode,
 };
-use zalo_rust::message_model::{MessageKind, WireMessageRef};
-use zalo_rust::store::{persist_threads, MessageStore};
-use zalo_rust::unread::{extract_clear_unreads_with_default, ClearUnreadEvent};
+use olaz::message_model::{MessageKind, WireMessageRef};
+use olaz::store::{persist_threads, MessageStore};
+use olaz::unread::{extract_clear_unreads_with_default, ClearUnreadEvent};
 
 #[test]
 fn issue302_1on1_conf_is_on_mic_and_group_audio_state_polarity() {

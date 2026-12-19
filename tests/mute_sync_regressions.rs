@@ -1,9 +1,9 @@
 //! Regression tests for 2-way mute snapshot and control event sync.
 
 use serde_json::json;
-use zalo_rust::call::decode_polled_control_events;
-use zalo_rust::chat::{extract_mute_controls, has_mute_control_items, Thread};
-use zalo_rust::unread::{extract_mute_map, merge_mute_metadata_at};
+use olaz::call::decode_polled_control_events;
+use olaz::chat::{extract_mute_controls, has_mute_control_items, Thread};
+use olaz::unread::{extract_mute_map, merge_mute_metadata_at};
 
 fn make_thread(id: &str, is_group: bool) -> Thread {
     Thread {

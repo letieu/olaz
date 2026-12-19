@@ -12,12 +12,12 @@ use std::io::{Read, Write};
 use std::net::TcpListener;
 use std::thread;
 
-use zalo_rust::chat::{
+use olaz::chat::{
     filter_forward_candidates, forward_content_for_message, forward_message_with_client_id,
     send_link_message_with_client_id, ChatMessage, LinkMetadata, Thread,
 };
-use zalo_rust::message_model::MessageKind;
-use zalo_rust::session::{LoginInfo, Session};
+use olaz::message_model::MessageKind;
+use olaz::session::{LoginInfo, Session};
 
 #[test]
 fn test_forward_search_filtering() {
@@ -379,7 +379,7 @@ async fn test_rich_link_forward_fallback_preserves_url() {
     let params_b64_vec = percent_decode(&body_str[7..]);
     let params_b64 = String::from_utf8(params_b64_vec).expect("valid utf-8");
     let decrypted =
-        zalo_rust::crypto::decode_aes(key, &params_b64).expect("Failed to decode AES params");
+        olaz::crypto::decode_aes(key, &params_b64).expect("Failed to decode AES params");
     let json_body: serde_json::Value =
         serde_json::from_str(&decrypted).expect("Invalid decrypted JSON");
 
@@ -551,7 +551,7 @@ async fn test_outbound_forward_dispatch_direct_and_group() {
         let params_b64_vec = percent_decode(&body_str[7..]);
         let params_b64 = String::from_utf8(params_b64_vec).expect("valid utf-8");
         let decrypted =
-            zalo_rust::crypto::decode_aes(key, &params_b64).expect("Failed to decode AES params");
+            olaz::crypto::decode_aes(key, &params_b64).expect("Failed to decode AES params");
         let json_body: serde_json::Value =
             serde_json::from_str(&decrypted).expect("Invalid decrypted JSON");
 

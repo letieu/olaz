@@ -1,5 +1,5 @@
-use zalo_rust::chat::{ChatMessage, Thread};
-use zalo_rust::store::{MessageStore, StoredMessage, StoredThread};
+use olaz::chat::{ChatMessage, Thread};
+use olaz::store::{MessageStore, StoredMessage, StoredThread};
 
 fn fixture_thread(id: &str, message_id: &str) -> Thread {
     let mut thread = Thread {
@@ -128,7 +128,7 @@ fn local_history_page_reads_only_the_selected_conversation() {
 
 #[test]
 fn late_local_history_cannot_replace_a_more_recent_selection() {
-    use zalo_rust::gui::LocalHistoryRequest;
+    use olaz::gui::LocalHistoryRequest;
     let current = LocalHistoryRequest::new("account-2", "fixture-thread", 8, 3);
     let previous_account = LocalHistoryRequest::new("account-1", "fixture-thread", 7, 3);
     let previous_selection = LocalHistoryRequest::new("account-2", "fixture-thread", 8, 1);
@@ -141,7 +141,7 @@ fn late_local_history_cannot_replace_a_more_recent_selection() {
 #[test]
 fn startup_selects_the_most_recent_visible_conversation_without_message_bodies() {
     use std::collections::HashSet;
-    use zalo_rust::gui::startup_selected_thread_index;
+    use olaz::gui::startup_selected_thread_index;
 
     let mut hidden = fixture_thread("1000000000000000001", "fixture-1");
     let mut recent = fixture_thread("1000000000000000002", "fixture-2");
@@ -231,7 +231,7 @@ fn expiry_clears_preserved_startup_snapshot_content() {
 
     let mut tombstone = StoredMessage::from(&thread.messages[0]);
     tombstone.thread_id = thread.id.clone();
-    tombstone.text = zalo_rust::chat::VANISH_EXPIRED_TEXT.into();
+    tombstone.text = olaz::chat::VANISH_EXPIRED_TEXT.into();
     tombstone.raw_json.clear();
     db.upsert_message(&tombstone).unwrap();
     let snapshot: String = db
@@ -248,5 +248,5 @@ fn expiry_clears_preserved_startup_snapshot_content() {
         ..Default::default()
     };
     db.hydrate_thread_page(&mut page, 20).unwrap();
-    assert_eq!(page.messages[0].text, zalo_rust::chat::VANISH_EXPIRED_TEXT);
+    assert_eq!(page.messages[0].text, olaz::chat::VANISH_EXPIRED_TEXT);
 }

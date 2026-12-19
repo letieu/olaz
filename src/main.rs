@@ -9,7 +9,7 @@
 
 use anyhow::Result;
 use session::Session;
-pub use zalo_rust::{
+pub use olaz::{
     account_manager, agent, api_mcp, audio, auth, call, chat, clock, crypto, data_dir, endpoints,
     feed, gui, history_sync, llm, logger, login, media, media_resources, message_model,
     param_cipher, qr, reactions, scheduler, session, single_instance, socket, storage_manager,
@@ -26,10 +26,79 @@ fn run_async<F: std::future::Future<Output = Result<()>>>(fut: F) -> Result<()> 
     rt.block_on(fut)
 }
 
+/// Drop AppKit's "getApplicationProperty: called with invalid property" spam (emitted by
+/// NSTextInputContext while a native IMK input method such as Vietnamese Simple Telex is active)
+/// from stderr while forwarding every other line unchanged.
+#[cfg(target_os = "macos")]
+fn quiet_appkit_input_noise() {
+    use std::ffi::c_int;
+    extern "C" {
+        fn pipe(fds: *mut c_int) -> c_int;
+        fn dup(fd: c_int) -> c_int;
+        fn dup2(old: c_int, new: c_int) -> c_int;
+        fn close(fd: c_int) -> c_int;
+        fn read(fd: c_int, buf: *mut u8, count: usize) -> isize;
+        fn write(fd: c_int, buf: *const u8, count: usize) -> isize;
+    }
+    const NOISE: &str = "getApplicationProperty: called with invalid property";
+    fn write_all(fd: c_int, mut bytes: &[u8]) {
+        while !bytes.is_empty() {
+            let n = unsafe { write(fd, bytes.as_ptr(), bytes.len()) };
+            if n <= 0 {
+                return;
+            }
+            bytes = &bytes[n as usize..];
+        }
+    }
+    // SAFETY: plain POSIX pipe/dup/read/write on fds owned by this process.
+    unsafe {
+        let mut fds = [0 as c_int; 2];
+        if pipe(fds.as_mut_ptr()) != 0 {
+            return;
+        }
+        let saved = dup(2);
+        if saved < 0 {
+            close(fds[0]);
+            close(fds[1]);
+            return;
+        }
+        if dup2(fds[1], 2) < 0 {
+            close(fds[0]);
+            close(fds[1]);
+            close(saved);
+            return;
+        }
+        close(fds[1]);
+        let read_fd = fds[0];
+        std::thread::spawn(move || {
+            let mut pending: Vec<u8> = Vec::new();
+            let mut buf = [0u8; 4096];
+            loop {
+                let n = unsafe { read(read_fd, buf.as_mut_ptr(), buf.len()) };
+                if n <= 0 {
+                    break;
+                }
+                pending.extend_from_slice(&buf[..n as usize]);
+                while let Some(pos) = pending.iter().position(|&b| b == b'\n') {
+                    let line: Vec<u8> = pending.drain(..=pos).collect();
+                    if !String::from_utf8_lossy(&line).contains(NOISE) {
+                        write_all(saved, &line);
+                    }
+                }
+            }
+            if !pending.is_empty() && !String::from_utf8_lossy(&pending).contains(NOISE) {
+                write_all(saved, &pending);
+            }
+        });
+    }
+}
+
 fn main() -> Result<()> {
+    #[cfg(target_os = "macos")]
+    quiet_appkit_input_noise();
     let args: Vec<String> = std::env::args().skip(1).collect();
     if args.iter().any(|a| a == "--version" || a == "-V") {
-        println!("ctdozlite v{}", env!("CARGO_PKG_VERSION"));
+        println!("olaz v{}", env!("CARGO_PKG_VERSION"));
         return Ok(());
     }
     if args.iter().any(|a| a == "--check-update") {
@@ -82,9 +151,26 @@ fn main() -> Result<()> {
     if data_dir::set_persistent_directory(&args)? {
         return Ok(());
     }
+    let launch_dir = std::env::current_dir().unwrap_or_else(|_| std::path::PathBuf::from("."));
     let data_path = data_dir::initialize(&args)?;
     if args.iter().any(|a| a == "--print-data-dir") {
         println!("{}", data_path.display());
+        return Ok(());
+    }
+    if let Some(flag_index) = args
+        .iter()
+        .position(|a| a == "--export-cookie" || a.starts_with("--export-cookie="))
+    {
+        let out = match args[flag_index].strip_prefix("--export-cookie=") {
+            Some(v) => std::path::PathBuf::from(v),
+            None => match args.get(flag_index + 1).filter(|v| !v.starts_with('-')) {
+                Some(v) => std::path::PathBuf::from(v),
+                None => launch_dir.join("cookie.json"),
+            },
+        };
+        let out = if out.is_absolute() { out } else { launch_dir.join(out) };
+        session::export_zca_cookie(std::path::Path::new("session.json"), &out)?;
+        println!("Đã xuất cookie cho zca-js: {}", out.display());
         return Ok(());
     }
     std::panic::set_hook(Box::new(|info| {
@@ -135,7 +221,7 @@ fn main() -> Result<()> {
                     anyhow::bail!("--auth set <key>: thiếu key");
                 }
                 auth::keychain_set(key.trim())?;
-                println!("Đã lưu key vào OS keychain (ctdozlite/llm-api-key).");
+                println!("Đã lưu key vào OS keychain (olaz/llm-api-key).");
                 return Ok(());
             }
             "clear" => {
@@ -222,14 +308,14 @@ fn main() -> Result<()> {
                 }
             }
             Ok(single_instance::Acquired::AlreadyRunning) if !launches_gui => {
-                eprintln!("ctdozlite đang chạy: hãy thoát ứng dụng trước khi đăng xuất.");
+                eprintln!("olaz đang chạy: hãy thoát ứng dụng trước khi đăng xuất.");
                 return Ok(());
             }
             Ok(single_instance::Acquired::AlreadyRunning) => {
                 // This process exits right away, so the in-memory log would lose it.
                 match single_instance::notify_running(here) {
-                    Ok(()) => println!("ℹ️ ctdozlite đang chạy, đã mở lại cửa sổ hiện có."),
-                    Err(err) => eprintln!("ctdozlite: không gọi được cửa sổ đang chạy: {err}"),
+                    Ok(()) => println!("ℹ️ olaz đang chạy, đã mở lại cửa sổ hiện có."),
+                    Err(err) => eprintln!("olaz: không gọi được cửa sổ đang chạy: {err}"),
                 }
                 return Ok(());
             }
@@ -353,7 +439,17 @@ fn main() -> Result<()> {
     }
 
     if launch_gui {
-        println!("🚀 Đang khởi chạy giao diện đồ họa ctdozlite (egui)…");
+        if !args.iter().any(|a| a == "--gui-egui") {
+            println!("🚀 Đang khởi chạy giao diện đồ họa olaz (GPUI)…");
+            let startup_uin = s.login.as_ref().map(|l| l.uin.as_str()).unwrap_or("");
+            account_manager::set_active_uin(startup_uin);
+            if !startup_uin.is_empty() {
+                let _ = account_manager::save_current_account_snapshot(startup_uin);
+            }
+            gui::gpui_ui::run(s, dev_mode, instance_guard.as_mut())?;
+            return Ok(());
+        }
+        println!("🚀 Đang khởi chạy giao diện đồ họa olaz (egui)…");
         #[cfg(target_os = "windows")]
         if dev_mode {
             #[link(name = "kernel32")]
@@ -365,11 +461,11 @@ fn main() -> Result<()> {
             }
         }
         let mut viewport = eframe::egui::ViewportBuilder::default()
-            .with_app_id("ctdozlite")
+            .with_app_id("olaz")
             .with_decorations(false)
             .with_inner_size([1020.0, 700.0])
             .with_min_inner_size([480.0, 360.0])
-            .with_title("ctdozlite");
+            .with_title("Olaz");
         if let Some(icon) = gui::load_app_icon() {
             viewport = viewport.with_icon(std::sync::Arc::new(icon));
         }
@@ -388,7 +484,7 @@ fn main() -> Result<()> {
         // Borrowed, not moved: the guard (and its lock) must outlive the creator closure.
         let show_target = instance_guard.as_mut();
         let res = eframe::run_native(
-            "ctdozlite",
+            "Olaz",
             native_options,
             Box::new(move |cc| {
                 if let Some(guard) = show_target {

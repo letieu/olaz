@@ -3,9 +3,9 @@ use std::path::PathBuf;
 
 use flate2::write::{GzEncoder, ZlibEncoder};
 use flate2::Compression;
-use zalo_rust::chat::{md5_hex_file, read_file_chunk};
-use zalo_rust::history_sync::{decompress_sync_payload, try_decompress_sync_payload_with_limit};
-use zalo_rust::storage_manager::create_unique_file_atomic;
+use olaz::chat::{md5_hex_file, read_file_chunk};
+use olaz::history_sync::{decompress_sync_payload, try_decompress_sync_payload_with_limit};
+use olaz::storage_manager::create_unique_file_atomic;
 
 fn temp_test_dir(tag: &str) -> PathBuf {
     let dir = std::env::temp_dir().join(format!(

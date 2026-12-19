@@ -3,16 +3,16 @@
 //! Uses only synthetic identifiers and offline payloads (no network, no real user data).
 
 use serde_json::json;
-use zalo_rust::chat::{extract_mobile_sync_controls, MobileSyncControlEvent, MobileSyncV1Status};
-use zalo_rust::history_sync::{
+use olaz::chat::{extract_mobile_sync_controls, MobileSyncControlEvent, MobileSyncV1Status};
+use olaz::history_sync::{
     clear_pending_sync_v2_batches, drain_pending_sync_v2_batches, enqueue_pending_sync_v2_batch,
     mark_stale_sync_v2_disposed, pending_sync_v2_batch_count, pending_sync_v2_last_elapsed_secs,
     remove_sync_v2_session,
 };
-use zalo_rust::socket::{extract_queue_cursor, pull_frame_with_cursor, CMD_CTRL_PULL_CTRL};
-use zalo_rust::store::{persist_threads, MessageStore, StoredMessage};
+use olaz::socket::{extract_queue_cursor, pull_frame_with_cursor, CMD_CTRL_PULL_CTRL};
+use olaz::store::{persist_threads, MessageStore, StoredMessage};
 #[cfg(feature = "wasm-zproto")]
-use zalo_rust::zproto_host::ZprotoHost;
+use olaz::zproto_host::ZprotoHost;
 
 #[cfg(feature = "wasm-zproto")]
 #[test]
@@ -50,7 +50,7 @@ fn photo_original_survives_history_hydration_and_persistence() {
             "photo_original_url": original
         }).to_string(),
     }).unwrap();
-    let mut threads = vec![zalo_rust::chat::Thread {
+    let mut threads = vec![olaz::chat::Thread {
         id: thread_id.into(),
         ..Default::default()
     }];

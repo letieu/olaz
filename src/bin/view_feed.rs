@@ -4,7 +4,7 @@
 
 use anyhow::Result;
 use std::path::Path;
-use zalo_rust::feed::load_real_timeline_from_sqlite;
+use olaz::feed::load_real_timeline_from_sqlite;
 
 fn main() -> Result<()> {
     println!("======================================================================");

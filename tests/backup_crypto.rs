@@ -1,7 +1,7 @@
 use aes::Aes256;
 use cipher::{block_padding::Pkcs7, BlockEncryptMut, KeyIvInit};
 use sha2::{Digest, Sha256};
-use zalo_rust::backup::{
+use olaz::backup::{
     decrypt_v2, merge_desktop_records, parse_desktop_record, validate_tar, verify_v2_header,
 };
 
@@ -201,15 +201,15 @@ fn desktop_sender_can_be_account_id_instead_of_zero() {
 
 #[test]
 fn merging_backup_records_is_idempotent_and_preserves_existing_messages() {
-    let mut store = zalo_rust::store::MessageStore::open(":memory:").unwrap();
-    let thread = zalo_rust::store::StoredThread {
+    let mut store = olaz::store::MessageStore::open(":memory:").unwrap();
+    let thread = olaz::store::StoredThread {
         thread_id: "demo-thread".into(),
         name: "Friend".into(),
         is_group: false,
         last_ts: 1,
         ..Default::default()
     };
-    let existing = zalo_rust::store::StoredMessage {
+    let existing = olaz::store::StoredMessage {
         msg_id: "demo-message".into(),
         thread_id: "demo-thread".into(),
         sender_id: "0".into(),
@@ -248,8 +248,8 @@ fn merging_backup_records_is_idempotent_and_preserves_existing_messages() {
 
 #[test]
 fn merge_rolls_back_when_record_has_unknown_conversation() {
-    let mut store = zalo_rust::store::MessageStore::open(":memory:").unwrap();
-    let thread = zalo_rust::store::StoredThread {
+    let mut store = olaz::store::MessageStore::open(":memory:").unwrap();
+    let thread = olaz::store::StoredThread {
         thread_id: "demo-thread".into(),
         name: "Friend".into(),
         is_group: false,
@@ -271,7 +271,7 @@ fn unknown_desktop_message_is_preserved_for_later_recovery() {
 
 #[test]
 fn validated_desktop_archive_merges_conversations_and_messages() {
-    use zalo_rust::backup::import_tar_records;
+    use olaz::backup::import_tar_records;
     let conversation = br#"{"userId":"thread-1","isGroup":false}
 "#;
     let message = br#"{"msgId":"message-1","toUid":"thread-1","fromUid":"0","serverTime":1700000000000,"msgType":1,"message":"hello"}
@@ -283,7 +283,7 @@ fn validated_desktop_archive_merges_conversations_and_messages() {
         ),
         ("self-1/ZaloDownloads/database/self-1_zmessage.zdb", message),
     ]);
-    let mut store = zalo_rust::store::MessageStore::open(":memory:").unwrap();
+    let mut store = olaz::store::MessageStore::open(":memory:").unwrap();
     let count = import_tar_records(std::io::Cursor::new(&tar), &mut store, "self-1").unwrap();
     assert_eq!(count, 1);
     let imported = store.messages_for("thread-1", 10).unwrap().remove(0);
@@ -360,9 +360,9 @@ fn both_imports_reject_changed_archive_bytes() {
             current: Cursor::new(encode(current)),
             replacement: Some(encode(replacement)),
         };
-        let mut store = zalo_rust::store::MessageStore::open(":memory:").unwrap();
+        let mut store = olaz::store::MessageStore::open(":memory:").unwrap();
         let result = if encrypted {
-            zalo_rust::backup::import_encrypted_backup(
+            olaz::backup::import_encrypted_backup(
                 input,
                 uin,
                 "303",
@@ -371,7 +371,7 @@ fn both_imports_reject_changed_archive_bytes() {
                 &AtomicBool::new(false),
             )
         } else {
-            zalo_rust::backup::import_tar_records(input, &mut store, "303")
+            olaz::backup::import_tar_records(input, &mut store, "303")
         };
         assert!(result.is_err());
         assert!(store.messages_for("202", 1).unwrap().is_empty());
@@ -381,7 +381,7 @@ fn both_imports_reject_changed_archive_bytes() {
 
 #[test]
 fn desktop_archive_rejects_a_different_account_before_writing() {
-    use zalo_rust::backup::import_tar_records;
+    use olaz::backup::import_tar_records;
     let tar = archive(&[
         (
             "self-1/ZaloDownloads/database/self-1_zthread.zdb",
@@ -390,7 +390,7 @@ fn desktop_archive_rejects_a_different_account_before_writing() {
         ),
         ("self-1/ZaloDownloads/database/self-1_zmessage.zdb", b""),
     ]);
-    let mut store = zalo_rust::store::MessageStore::open(":memory:").unwrap();
+    let mut store = olaz::store::MessageStore::open(":memory:").unwrap();
     assert!(import_tar_records(std::io::Cursor::new(&tar), &mut store, "other-account").is_err());
     assert!(store.all_threads().unwrap().is_empty());
 }
@@ -406,7 +406,7 @@ fn desktop_system_record_without_sender_is_preserved() {
 #[test]
 fn encrypted_desktop_backup_imports_through_private_staging() {
     use std::sync::atomic::AtomicBool;
-    use zalo_rust::backup::import_encrypted_backup;
+    use olaz::backup::import_encrypted_backup;
     let uin = "0123456789abcdef0123456789abcdef";
     let tar = archive(&[("self-1/ZaloDownloads/database/self-1_zthread.zdb", br#"{"userId":"thread-1","isGroup":false}
 "#), ("self-1/ZaloDownloads/database/self-1_zmessage.zdb", br#"{"msgId":"message-1","toUid":"thread-1","fromUid":"0","serverTime":1700000000000,"msgType":1,"message":"hello"}
@@ -422,7 +422,7 @@ fn encrypted_desktop_backup_imports_through_private_staging() {
         .len();
     ciphertext.truncate(len);
     let stage = tempfile::tempdir().unwrap();
-    let mut store = zalo_rust::store::MessageStore::open(":memory:").unwrap();
+    let mut store = olaz::store::MessageStore::open(":memory:").unwrap();
     let count = import_encrypted_backup(
         std::io::Cursor::new(&ciphertext[..]),
         uin,
@@ -440,9 +440,9 @@ fn encrypted_desktop_backup_imports_through_private_staging() {
 #[test]
 fn cancelled_backup_import_does_not_write_messages_or_leave_staging() {
     use std::sync::atomic::AtomicBool;
-    use zalo_rust::backup::import_encrypted_backup;
+    use olaz::backup::import_encrypted_backup;
     let stage = tempfile::tempdir().unwrap();
-    let mut store = zalo_rust::store::MessageStore::open(":memory:").unwrap();
+    let mut store = olaz::store::MessageStore::open(":memory:").unwrap();
     assert!(import_encrypted_backup(
         std::io::Cursor::new(fixture("0123456789abcdef0123456789abcdef")),
         "0123456789abcdef0123456789abcdef",
@@ -458,9 +458,9 @@ fn cancelled_backup_import_does_not_write_messages_or_leave_staging() {
 
 #[test]
 fn matches_desktop_media_name_only_when_message_identity_and_url_hash_agree() {
-    use zalo_rust::backup::desktop_media_matches;
+    use olaz::backup::desktop_media_matches;
     let record = serde_json::json!({"cliMsgId":"101","fromUid":"0","toUid":"202","message":{"oriUrl":"https://example.test/image"}});
-    let digest = zalo_rust::crypto::md5_hex("https://example.test/image");
+    let digest = olaz::crypto::md5_hex("https://example.test/image");
     assert!(desktop_media_matches(
         &record,
         "303",
@@ -481,18 +481,18 @@ fn matches_desktop_media_name_only_when_message_identity_and_url_hash_agree() {
 #[test]
 fn matches_group_media_only_when_group_id_and_url_match() {
     let record = serde_json::json!({"msgId":"m1","cliMsgId":"101","toUid":"202","fromUid":"0","msgType":2,"message":{"oriUrl":"https://example.test/image"}});
-    let digest = zalo_rust::crypto::md5_hex("https://example.test/image");
-    assert!(zalo_rust::backup::desktop_media_matches(
+    let digest = olaz::crypto::md5_hex("https://example.test/image");
+    assert!(olaz::backup::desktop_media_matches(
         &record,
         "303",
         &format!("101_303_g202_{digest}.jxl")
     ));
-    assert!(!zalo_rust::backup::desktop_media_matches(
+    assert!(!olaz::backup::desktop_media_matches(
         &record,
         "303",
         &format!("101_303_g999_{digest}.jxl")
     ));
-    assert!(!zalo_rust::backup::desktop_media_matches(
+    assert!(!olaz::backup::desktop_media_matches(
         &record,
         "303",
         "101_303_g202_00000000000000000000000000000000.jxl"
@@ -502,20 +502,20 @@ fn matches_group_media_only_when_group_id_and_url_match() {
 #[test]
 fn decodes_jpeg_xl_backup_image() {
     let image =
-        zalo_rust::backup::decode_backup_image(include_bytes!("fixtures/3x3_srgb_lossy.jxl"))
+        olaz::backup::decode_backup_image(include_bytes!("fixtures/3x3_srgb_lossy.jxl"))
             .unwrap();
     assert_eq!(image.dimensions(), (3, 3));
 }
 
 #[test]
 fn rejects_invalid_backup_image() {
-    assert!(zalo_rust::backup::decode_backup_image(b"invalid image").is_err());
+    assert!(olaz::backup::decode_backup_image(b"invalid image").is_err());
 }
 
 #[test]
 fn imported_messages_with_distinct_ids_are_not_collapsed_on_load() {
-    let mut store = zalo_rust::store::MessageStore::open(":memory:").unwrap();
-    let thread = zalo_rust::store::StoredThread {
+    let mut store = olaz::store::MessageStore::open(":memory:").unwrap();
+    let thread = olaz::store::StoredThread {
         thread_id: "thread-1".into(),
         name: "Friend".into(),
         last_ts: 1700000000000,
@@ -542,11 +542,11 @@ fn imported_messages_with_distinct_ids_are_not_collapsed_on_load() {
 
 #[test]
 fn archive_import_stores_matched_jxl_with_its_message() {
-    use zalo_rust::backup::import_tar_records;
+    use olaz::backup::import_tar_records;
     let url = "https://example.test/image";
     let name = format!(
         "303/ZaloDownloads/picture/202/101_303_202_{}.jxl",
-        zalo_rust::crypto::md5_hex(url)
+        olaz::crypto::md5_hex(url)
     );
     let message = format!("{{\"msgId\":\"message-1\",\"cliMsgId\":\"101\",\"toUid\":\"202\",\"fromUid\":\"0\",\"serverTime\":1700000000000,\"msgType\":2,\"message\":{{\"oriUrl\":\"{url}\"}}}}\n");
     let bytes = include_bytes!("fixtures/3x3_srgb_lossy.jxl");
@@ -562,7 +562,7 @@ fn archive_import_stores_matched_jxl_with_its_message() {
         ),
         (&name, bytes),
     ]);
-    let mut store = zalo_rust::store::MessageStore::open(":memory:").unwrap();
+    let mut store = olaz::store::MessageStore::open(":memory:").unwrap();
     assert_eq!(
         import_tar_records(std::io::Cursor::new(&tar), &mut store, "303").unwrap(),
         1
@@ -584,11 +584,11 @@ fn saved_photo_uses_original_url_match_even_when_thumbnail_is_larger() {
     let thumb_url = "https://example.test/thumbnail";
     let original_path = format!(
         "303/101_303_202_{}.jpg",
-        zalo_rust::crypto::md5_hex(original_url)
+        olaz::crypto::md5_hex(original_url)
     );
     let thumb_path = format!(
         "303/101_303_202_{}.jxl",
-        zalo_rust::crypto::md5_hex(thumb_url)
+        olaz::crypto::md5_hex(thumb_url)
     );
     let record = serde_json::json!({"msgId":"m1","cliMsgId":"101","toUid":"202","fromUid":"0","serverTime":1,"msgType":2,"message":{"oriUrl":original_url,"thumbUrl":thumb_url}}).to_string();
     let original = b"original";
@@ -598,10 +598,10 @@ fn saved_photo_uses_original_url_match_even_when_thumbnail_is_larger() {
         (&original_path, original),
         (&thumb_path, include_bytes!("fixtures/3x3_srgb_lossy.jxl")),
     ]);
-    let mut store = zalo_rust::store::MessageStore::open(":memory:").unwrap();
-    zalo_rust::backup::import_tar_records(std::io::Cursor::new(tar), &mut store, "303").unwrap();
+    let mut store = olaz::store::MessageStore::open(":memory:").unwrap();
+    olaz::backup::import_tar_records(std::io::Cursor::new(tar), &mut store, "303").unwrap();
     let mut saved = Vec::new();
-    zalo_rust::backup::copy_backup_media(&store, "m1", &mut saved).unwrap();
+    olaz::backup::copy_backup_media(&store, "m1", &mut saved).unwrap();
     assert_eq!(saved, original);
 }
 
@@ -615,11 +615,11 @@ fn oversized_photo_keeps_original_and_stores_a_bounded_preview() {
     let record = serde_json::json!({"msgId":"m1","cliMsgId":"101","toUid":"202","fromUid":"0","serverTime":1,"msgType":2,"message":{"oriUrl":original_url,"thumbUrl":preview_url}}).to_string();
     let original_path = format!(
         "303/101_303_202_{}.jpg",
-        zalo_rust::crypto::md5_hex(original_url)
+        olaz::crypto::md5_hex(original_url)
     );
     let preview_path = format!(
         "303/101_303_202_{}.jxl",
-        zalo_rust::crypto::md5_hex(preview_url)
+        olaz::crypto::md5_hex(preview_url)
     );
     let preview = include_bytes!("fixtures/3x3_srgb_lossy.jxl");
     let mut builder = tar::Builder::new(tempfile::tempfile().unwrap());
@@ -642,8 +642,8 @@ fn oversized_photo_keeps_original_and_stores_a_bounded_preview() {
         )
         .unwrap();
 
-    let mut store = zalo_rust::store::MessageStore::open(":memory:").unwrap();
-    let report = zalo_rust::backup::import_tar_records_report(
+    let mut store = olaz::store::MessageStore::open(":memory:").unwrap();
+    let report = olaz::backup::import_tar_records_report(
         builder.into_inner().unwrap(),
         &mut store,
         "303",
@@ -661,7 +661,7 @@ fn oversized_photo_keeps_original_and_stores_a_bounded_preview() {
     assert_eq!(extension, "jpg");
     assert_eq!(preview_bytes, preview);
     assert_eq!(
-        zalo_rust::backup::copy_backup_media(&store, "m1", std::io::sink()).unwrap(),
+        olaz::backup::copy_backup_media(&store, "m1", std::io::sink()).unwrap(),
         original_size
     );
 }
@@ -671,7 +671,7 @@ fn shared_asset_copies_count_toward_projected_storage_budget() {
     use std::fmt::Write;
 
     let url = "https://example.test/image";
-    let path = format!("303/101_303_202_{}.jpg", zalo_rust::crypto::md5_hex(url));
+    let path = format!("303/101_303_202_{}.jpg", olaz::crypto::md5_hex(url));
     let mut messages = String::new();
     for id in 0..2561 {
         writeln!(messages, "{{\"msgId\":\"m{id}\",\"cliMsgId\":\"101\",\"toUid\":\"202\",\"fromUid\":\"0\",\"serverTime\":1,\"msgType\":2,\"message\":{{\"oriUrl\":\"{url}\"}}}}").unwrap();
@@ -682,11 +682,11 @@ fn shared_asset_copies_count_toward_projected_storage_budget() {
         ("303/303_zmessage.zdb", messages.as_bytes()),
         (&path, &asset),
     ]);
-    let mut store = zalo_rust::store::MessageStore::open(":memory:").unwrap();
+    let mut store = olaz::store::MessageStore::open(":memory:").unwrap();
     // Abort immediately if a regression tries to write the oversized projection.
     store.conn.execute_batch("CREATE TRIGGER stop_backup_media_write BEFORE INSERT ON backup_media BEGIN SELECT RAISE(ABORT, 'unexpected blob write'); END;").unwrap();
     let error =
-        zalo_rust::backup::import_tar_records_report(std::io::Cursor::new(tar), &mut store, "303")
+        olaz::backup::import_tar_records_report(std::io::Cursor::new(tar), &mut store, "303")
             .unwrap_err();
     assert_eq!(error.to_string(), "Tệp phương tiện vượt giới hạn lưu trữ");
     assert!(store.messages_for("202", 1).unwrap().is_empty());
@@ -695,10 +695,10 @@ fn shared_asset_copies_count_toward_projected_storage_budget() {
 #[test]
 fn archive_import_preserves_existing_message_state_when_recovering_media() {
     use std::fmt::Write;
-    use zalo_rust::store::{MessageStore, StoredMessage};
+    use olaz::store::{MessageStore, StoredMessage};
 
     let url = "https://example.test/image";
-    let path = format!("303/101_303_202_{}.jpg", zalo_rust::crypto::md5_hex(url));
+    let path = format!("303/101_303_202_{}.jpg", olaz::crypto::md5_hex(url));
     let states = [
         (
             "live",
@@ -708,7 +708,7 @@ fn archive_import_preserves_existing_message_state_when_recovering_media() {
         ),
         (
             "expired",
-            zalo_rust::chat::VANISH_EXPIRED_TEXT,
+            olaz::chat::VANISH_EXPIRED_TEXT,
             "chat.text",
             "",
         ),
@@ -739,11 +739,11 @@ fn archive_import_preserves_existing_message_state_when_recovering_media() {
         (&path, b"image"),
     ]);
     let report =
-        zalo_rust::backup::import_tar_records_report(std::io::Cursor::new(tar), &mut store, "303")
+        olaz::backup::import_tar_records_report(std::io::Cursor::new(tar), &mut store, "303")
             .unwrap();
     assert_eq!(report.messages_added, 0);
     assert_eq!(report.media_added, 1);
-    assert!(zalo_rust::backup::copy_backup_media(&store, "live", std::io::sink()).is_ok());
+    assert!(olaz::backup::copy_backup_media(&store, "live", std::io::sink()).is_ok());
     let rows = store.messages_for("202", 3).unwrap();
     let live = rows.iter().find(|row| row.msg_id == "live").unwrap();
     let metadata: serde_json::Value = serde_json::from_str(&live.raw_json).unwrap();
@@ -754,9 +754,9 @@ fn archive_import_preserves_existing_message_state_when_recovering_media() {
 
 #[test]
 fn imported_image_is_available_after_history_reload() {
-    let mut store = zalo_rust::store::MessageStore::open(":memory:").unwrap();
+    let mut store = olaz::store::MessageStore::open(":memory:").unwrap();
     store
-        .upsert_thread(&zalo_rust::store::StoredThread {
+        .upsert_thread(&olaz::store::StoredThread {
             thread_id: "thread-1".into(),
             name: "Friend".into(),
             is_group: false,
@@ -765,7 +765,7 @@ fn imported_image_is_available_after_history_reload() {
         })
         .unwrap();
     store
-        .upsert_message(&zalo_rust::store::StoredMessage {
+        .upsert_message(&olaz::store::StoredMessage {
             msg_id: "message-1".into(),
             thread_id: "thread-1".into(),
             sender_id: "0".into(),
@@ -794,9 +794,9 @@ fn imported_image_is_available_after_history_reload() {
 
 #[test]
 fn recovered_attachment_can_be_streamed_from_store() {
-    let mut store = zalo_rust::store::MessageStore::open(":memory:").unwrap();
+    let mut store = olaz::store::MessageStore::open(":memory:").unwrap();
     store
-        .upsert_message(&zalo_rust::store::StoredMessage {
+        .upsert_message(&olaz::store::StoredMessage {
             msg_id: "message-1".into(),
             thread_id: "thread-1".into(),
             sender_id: "0".into(),
@@ -817,7 +817,7 @@ fn recovered_attachment_can_be_streamed_from_store() {
         .unwrap();
     let mut output = Vec::new();
     assert_eq!(
-        zalo_rust::backup::copy_backup_media(&store, "message-1", &mut output).unwrap(),
+        olaz::backup::copy_backup_media(&store, "message-1", &mut output).unwrap(),
         6
     );
     assert_eq!(output, b"sample");
@@ -834,12 +834,12 @@ fn desktop_video_is_labeled_for_attachment_display() {
 #[test]
 fn desktop_video_cache_matches_exact_message_identity() {
     let record = serde_json::json!({"msgType":18,"cliMsgId":"101","fromUid":"0","toUid":"202","message":{"oriUrl":"https://example.test/video"}});
-    assert!(zalo_rust::backup::desktop_media_matches(
+    assert!(olaz::backup::desktop_media_matches(
         &record,
         "303",
         "101_303_202.mp4"
     ));
-    assert!(!zalo_rust::backup::desktop_media_matches(
+    assert!(!olaz::backup::desktop_media_matches(
         &record,
         "303",
         "101_999_202.mp4"
@@ -856,8 +856,8 @@ fn import_summary_counts_added_missing_and_unsupported_records() {
         ("303/ZaloDownloads/database/303_zthread.zdb", conversation),
         ("303/ZaloDownloads/database/303_zmessage.zdb", messages),
     ]);
-    let mut store = zalo_rust::store::MessageStore::open(":memory:").unwrap();
-    let report = zalo_rust::backup::import_tar_records_report(
+    let mut store = olaz::store::MessageStore::open(":memory:").unwrap();
+    let report = olaz::backup::import_tar_records_report(
         std::io::Cursor::new(tar),
         &mut store,
         account,
@@ -871,18 +871,18 @@ fn import_summary_counts_added_missing_and_unsupported_records() {
 
 #[test]
 fn recovered_media_survives_merge_with_existing_live_message() {
-    let mut thread = zalo_rust::chat::Thread {
+    let mut thread = olaz::chat::Thread {
         id: "thread-1".into(),
-        messages: vec![zalo_rust::chat::ChatMessage {
+        messages: vec![olaz::chat::ChatMessage {
             id: "message-1".into(),
             text: "hello".into(),
             ..Default::default()
         }],
         ..Default::default()
     };
-    let incoming = zalo_rust::chat::Thread {
+    let incoming = olaz::chat::Thread {
         id: "thread-1".into(),
-        messages: vec![zalo_rust::chat::ChatMessage {
+        messages: vec![olaz::chat::ChatMessage {
             id: "message-1".into(),
             text: "hello".into(),
             backup_media_ref: Some("backup-media:message-1".into()),
@@ -890,7 +890,7 @@ fn recovered_media_survives_merge_with_existing_live_message() {
         }],
         ..Default::default()
     };
-    zalo_rust::chat::merge_thread_into(&mut thread, incoming, false);
+    olaz::chat::merge_thread_into(&mut thread, incoming, false);
     assert_eq!(
         thread.messages[0].backup_media_ref.as_deref(),
         Some("backup-media:message-1")
@@ -902,8 +902,8 @@ fn unsupported_backup_record_survives_normal_message_updates() {
     let archive=archive(&[("303/ZaloDownloads/database/303_zthread.zdb", br#"{"userId":"202","isGroup":false}
 "#), ("303/ZaloDownloads/database/303_zmessage.zdb", br#"{"msgId":"unknown-1","toUid":"202","fromUid":"0","serverTime":1700000000000,"msgType":999,"message":{"future":"preserved"}}
 "#)]);
-    let mut store = zalo_rust::store::MessageStore::open(":memory:").unwrap();
-    zalo_rust::backup::import_tar_records(std::io::Cursor::new(archive), &mut store, "303")
+    let mut store = olaz::store::MessageStore::open(":memory:").unwrap();
+    olaz::backup::import_tar_records(std::io::Cursor::new(archive), &mut store, "303")
         .unwrap();
     let mut msg = store.messages_for("202", 1).unwrap().remove(0);
     msg.raw_json = "{\"updated\":true}".into();
@@ -936,9 +936,9 @@ fn encrypted_import_reports_progress_without_leaking_records() {
         .unwrap()
         .len();
     buf.truncate(len);
-    let mut store = zalo_rust::store::MessageStore::open(":memory:").unwrap();
+    let mut store = olaz::store::MessageStore::open(":memory:").unwrap();
     let stages = std::cell::RefCell::new(Vec::new());
-    let report = zalo_rust::backup::import_encrypted_backup_with_progress(
+    let report = olaz::backup::import_encrypted_backup_with_progress(
         std::io::Cursor::new(buf),
         uin,
         "303",
@@ -978,10 +978,10 @@ fn cancellation_after_message_writes_rolls_back_everything() {
         .unwrap()
         .len();
     buf.truncate(len);
-    let mut store = zalo_rust::store::MessageStore::open(":memory:").unwrap();
+    let mut store = olaz::store::MessageStore::open(":memory:").unwrap();
     let cancel = AtomicBool::new(false);
     let media_phase_reached = Cell::new(false);
-    let result = zalo_rust::backup::import_encrypted_backup_with_progress(
+    let result = olaz::backup::import_encrypted_backup_with_progress(
         std::io::Cursor::new(buf),
         uin,
         "303",
@@ -1027,7 +1027,7 @@ fn concurrent_opens_can_upgrade_existing_history_safely() {
                 let gate = gate.clone();
                 std::thread::spawn(move || {
                     gate.wait();
-                    zalo_rust::store::MessageStore::open(path.to_str().unwrap()).is_ok()
+                    olaz::store::MessageStore::open(path.to_str().unwrap()).is_ok()
                 })
             })
             .collect();
@@ -1041,11 +1041,11 @@ fn duplicate_message_records_with_different_media_do_not_abort_import() {
     let b = "https://example.test/b";
     let first = format!(
         "303/ZaloDownloads/picture/202/101_303_202_{}.jxl",
-        zalo_rust::crypto::md5_hex(a)
+        olaz::crypto::md5_hex(a)
     );
     let second = format!(
         "303/ZaloDownloads/picture/202/101_303_202_{}.jxl",
-        zalo_rust::crypto::md5_hex(b)
+        olaz::crypto::md5_hex(b)
     );
     let messages=format!("{{\"msgId\":\"m1\",\"cliMsgId\":\"101\",\"toUid\":\"202\",\"fromUid\":\"0\",\"serverTime\":1700000000000,\"msgType\":2,\"message\":{{\"oriUrl\":\"{a}\"}}}}\n{{\"msgId\":\"m1\",\"cliMsgId\":\"101\",\"toUid\":\"202\",\"fromUid\":\"0\",\"serverTime\":1700000000000,\"msgType\":2,\"message\":{{\"oriUrl\":\"{b}\"}}}}\n");
     let tar = archive(&[
@@ -1061,9 +1061,9 @@ fn duplicate_message_records_with_different_media_do_not_abort_import() {
         (&first, b"a"),
         (&second, b"b"),
     ]);
-    let mut store = zalo_rust::store::MessageStore::open(":memory:").unwrap();
+    let mut store = olaz::store::MessageStore::open(":memory:").unwrap();
     assert_eq!(
-        zalo_rust::backup::import_tar_records(std::io::Cursor::new(tar), &mut store, "303")
+        olaz::backup::import_tar_records(std::io::Cursor::new(tar), &mut store, "303")
             .unwrap(),
         1
     );
@@ -1071,7 +1071,7 @@ fn duplicate_message_records_with_different_media_do_not_abort_import() {
 
 #[test]
 fn history_profile_rejects_a_different_account() {
-    let mut store = zalo_rust::store::MessageStore::open(":memory:").unwrap();
+    let mut store = olaz::store::MessageStore::open(":memory:").unwrap();
     store.ensure_profile_owner("303").unwrap();
     assert!(store.profile_is_bound().unwrap());
     assert!(!store.profile_allows_account("404").unwrap());
@@ -1081,9 +1081,9 @@ fn history_profile_rejects_a_different_account() {
 
 #[test]
 fn existing_unbound_history_is_not_claimed_by_an_unverified_account() {
-    let mut store = zalo_rust::store::MessageStore::open(":memory:").unwrap();
+    let mut store = olaz::store::MessageStore::open(":memory:").unwrap();
     store
-        .upsert_message(&zalo_rust::store::StoredMessage {
+        .upsert_message(&olaz::store::StoredMessage {
             msg_id: "m1".into(),
             thread_id: "t1".into(),
             sender_id: "0".into(),
@@ -1103,9 +1103,9 @@ fn opening_up_to_date_store_does_not_require_a_writer_lock() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("history.db");
     let name = path.to_str().unwrap();
-    let first = zalo_rust::store::MessageStore::open(name).unwrap();
+    let first = olaz::store::MessageStore::open(name).unwrap();
     first.conn.execute_batch("BEGIN IMMEDIATE").unwrap();
-    let other = zalo_rust::store::MessageStore::open(name).unwrap();
+    let other = olaz::store::MessageStore::open(name).unwrap();
     assert!(!other.profile_is_bound().unwrap());
     first.conn.execute_batch("ROLLBACK").unwrap();
 }
@@ -1115,13 +1115,13 @@ async fn bound_history_is_not_exposed_by_local_api_when_logged_out() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("history.db");
     let name = path.to_str().unwrap();
-    let mut store = zalo_rust::store::MessageStore::open(name).unwrap();
+    let mut store = olaz::store::MessageStore::open(name).unwrap();
     store.ensure_profile_owner("303").unwrap();
     let session = Arc::new(tokio::sync::Mutex::new(
-        zalo_rust::session::Session::new(false, false, false).unwrap(),
+        olaz::session::Session::new(false, false, false).unwrap(),
     ));
     let (status, _) =
-        zalo_rust::api_mcp::handle_rest_request(&session, "GET", "/api/v1/threads", "", name).await;
+        olaz::api_mcp::handle_rest_request(&session, "GET", "/api/v1/threads", "", name).await;
     assert_eq!(status, 403);
 }
 #[test]
@@ -1130,11 +1130,11 @@ fn automatic_recovery_selects_only_a_verified_candidate() {
     let header = fixture(key);
     let response =
         serde_json::json!({"result":{"result":{"value":["ffffffffffffffffffffffffffffffff",key]}}});
-    let selected = zalo_rust::backup_recovery::verified_candidate(&response, &header).unwrap();
+    let selected = olaz::backup_recovery::verified_candidate(&response, &header).unwrap();
     assert_eq!(&*selected, key);
     let wrong =
         serde_json::json!({"result":{"result":{"value":["ffffffffffffffffffffffffffffffff"]}}});
-    assert!(zalo_rust::backup_recovery::verified_candidate(&wrong, &header).is_none());
+    assert!(olaz::backup_recovery::verified_candidate(&wrong, &header).is_none());
 }
 #[test]
 fn colliding_existing_message_is_preserved_and_backup_message_is_idempotent() {
@@ -1144,10 +1144,10 @@ fn colliding_existing_message_is_preserved_and_backup_message_is_idempotent() {
         ("303/ZaloDownloads/database/303_zthread.zdb", conversations),
         ("303/ZaloDownloads/database/303_zmessage.zdb", message),
     ]);
-    let mut store = zalo_rust::store::MessageStore::open(":memory:").unwrap();
+    let mut store = olaz::store::MessageStore::open(":memory:").unwrap();
     store.ensure_profile_owner("303").unwrap();
     store
-        .upsert_message(&zalo_rust::store::StoredMessage {
+        .upsert_message(&olaz::store::StoredMessage {
             msg_id: "same-id".into(),
             thread_id: "other".into(),
             sender_id: "0".into(),
@@ -1160,18 +1160,18 @@ fn colliding_existing_message_is_preserved_and_backup_message_is_idempotent() {
         })
         .unwrap();
     assert_eq!(
-        zalo_rust::backup::import_tar_records(std::io::Cursor::new(&tar), &mut store, "303")
+        olaz::backup::import_tar_records(std::io::Cursor::new(&tar), &mut store, "303")
             .unwrap(),
         1
     );
     assert_eq!(
-        zalo_rust::backup::import_tar_records(std::io::Cursor::new(&tar), &mut store, "303")
+        olaz::backup::import_tar_records(std::io::Cursor::new(&tar), &mut store, "303")
             .unwrap(),
         0
     );
     assert_eq!(store.messages_for("other", 10).unwrap()[0].text, "existing");
     store
-        .upsert_message(&zalo_rust::store::StoredMessage {
+        .upsert_message(&olaz::store::StoredMessage {
             msg_id: "same-id".into(),
             thread_id: "202".into(),
             sender_id: "0".into(),
@@ -1206,14 +1206,14 @@ fn colliding_existing_message_is_preserved_and_backup_message_is_idempotent() {
             .and_then(|v| v.as_str()),
         Some("same-id")
     );
-    let persisted = zalo_rust::store::StoredMessage::from(restored);
+    let persisted = olaz::store::StoredMessage::from(restored);
     assert!(persisted.raw_json.contains("same-id"));
     store
         .conn
         .execute("DELETE FROM messages WHERE msg_id='same-id'", [])
         .unwrap();
     assert_eq!(
-        zalo_rust::backup::import_tar_records(std::io::Cursor::new(&tar), &mut store, "303")
+        olaz::backup::import_tar_records(std::io::Cursor::new(&tar), &mut store, "303")
             .unwrap(),
         0
     );
@@ -1223,7 +1223,7 @@ fn archive_import_recovers_group_prefixed_jxl() {
     let url = "https://example.test/image";
     let name = format!(
         "303/ZaloDownloads/picture/g202/101_303_g202_{}.jxl",
-        zalo_rust::crypto::md5_hex(url)
+        olaz::crypto::md5_hex(url)
     );
     let message=format!("{{\"msgId\":\"m1\",\"cliMsgId\":\"101\",\"toUid\":\"202\",\"fromUid\":\"0\",\"serverTime\":1700000000000,\"msgType\":2,\"message\":{{\"oriUrl\":\"{url}\"}}}}\n");
     let tar = archive(&[
@@ -1237,9 +1237,9 @@ fn archive_import_recovers_group_prefixed_jxl() {
         ),
         (&name, b"image"),
     ]);
-    let mut store = zalo_rust::store::MessageStore::open(":memory:").unwrap();
+    let mut store = olaz::store::MessageStore::open(":memory:").unwrap();
     let report =
-        zalo_rust::backup::import_tar_records_report(std::io::Cursor::new(tar), &mut store, "303")
+        olaz::backup::import_tar_records_report(std::io::Cursor::new(tar), &mut store, "303")
             .unwrap();
     assert_eq!(report.media_added, 1);
     assert_eq!(report.missing_media, 0);
@@ -1249,7 +1249,7 @@ fn group_photo_does_not_select_direct_chat_variant() {
     let url = "https://example.test/image";
     let name = format!(
         "303/ZaloDownloads/picture/202/101_303_202_{}.jxl",
-        zalo_rust::crypto::md5_hex(url)
+        olaz::crypto::md5_hex(url)
     );
     let message=format!("{{\"msgId\":\"m1\",\"cliMsgId\":\"101\",\"toUid\":\"202\",\"fromUid\":\"0\",\"serverTime\":1700000000000,\"msgType\":2,\"message\":{{\"oriUrl\":\"{url}\"}}}}\n");
     let tar = archive(&[
@@ -1263,9 +1263,9 @@ fn group_photo_does_not_select_direct_chat_variant() {
         ),
         (&name, b"image"),
     ]);
-    let mut store = zalo_rust::store::MessageStore::open(":memory:").unwrap();
+    let mut store = olaz::store::MessageStore::open(":memory:").unwrap();
     let report =
-        zalo_rust::backup::import_tar_records_report(std::io::Cursor::new(tar), &mut store, "303")
+        olaz::backup::import_tar_records_report(std::io::Cursor::new(tar), &mut store, "303")
             .unwrap();
     assert_eq!(report.media_added, 0);
     assert_eq!(report.missing_media, 1);
