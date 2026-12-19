@@ -1,0 +1,104 @@
+# Rust build artifacts
+target/
+dist/
+
+# Active session credentials and tokens (CRITICAL: NEVER COMMIT)
+session.json
+session*.json
+session*.bak
+accounts/
+accounts/*.json
+accounts/*_threads.json
+
+# Local message caches & databases
+threads_cache.json
+threads_cache*.json
+app_settings.json
+app_lock.json
+theme.json
+custom_stickers.json
+autoreply_rules.json
+*.db
+*.db-shm
+*.db-wal
+zalo_history.db
+
+# Cryptographic keys, secrets & decrypted containers
+*.pem
+*.key
+*.bin
+*.crypt
+backup_aes_key.bin
+decrypted_container.bin
+downloaded_backup.bin
+real_backup.db.crypt
+real_decompressed_db.bin
+sync_rsa_priv.pem
+sync_identity.json
+
+# Phone dumps, private UI screenshots & screen captures
+phone_*.png
+*.xml
+dtc_*.png
+dtc_*.json
+phone_ui.xml
+
+# Test lab artifacts, dumps & extracted databases
+test_lab/
+test_lab/captured_requests.jsonl
+test_lab/live_zalo.flow
+test_lab/*.xml
+test_lab/*.png
+test_lab/*.json
+test_lab/*.bin
+test_lab/*.html
+
+# Media and packet capture caches
+/cache/
+/media/
+/olaz.lock
+stickers_cache/
+dump/
+qr.png
+*.flow
+Zalo_app_icon_redesign_*.jpg
+call_relay.json
+call_trace.log
+
+# Generated graph/tooling output
+graphify-out/
+/book/
+book/
+docs/superpowers/
+
+# Local agent tooling & skill kit (machine-specific, symlinked paths)
+.claude/
+.omp/
+.agents/
+.opencode/
+.engineered-config.json
+.scratch/
+/skills/
+skills-lock.json
+
+# Temporary, log and backup files
+*.tmp
+*.bak
+*.log
+*.log.*
+src.bak*
+*.zip
+.env
+
+# Python bytecode
+__pycache__/
+*.py[cod]
+
+# OS files
+.DS_Store
+Thumbs.db
+
+# Sync v2 private keys (NEVER COMMIT)
+sync_v2_keys.json
+sync_rsa_identity.json
+sync_identity.json
