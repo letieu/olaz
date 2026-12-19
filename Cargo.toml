@@ -1,0 +1,126 @@
+[package]
+name = "olaz"
+version = "0.1.9-beta.2"
+edition = "2021"
+authors = ["letieu <letieu8@gmail.com>"]
+description = "Lightweight, high-performance native Zalo PC client written in Rust (zero Node.js, zero Electron)"
+homepage = "https://github.com/letieu/olaz/"
+repository = "https://github.com/letieu/olaz"
+license = "MIT OR Apache-2.0"
+default-run = "olaz"
+
+[dependencies]
+aes = "0.8"
+cbc = "0.1"
+cipher = "0.4"
+md-5 = "0.10"
+sha2 = "0.10"
+base64 = "0.22"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+reqwest = { version = "0.12", default-features = false, features = ["cookies", "json", "rustls-tls"] }
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "time", "net", "io-util", "sync", "process"] }
+tokio-tungstenite = { version = "0.24", default-features = false, features = ["connect", "handshake", "rustls-tls-webpki-roots"] }
+futures-util = { version = "0.3", default-features = false, features = ["sink", "std"] }
+aes-gcm = "0.10"
+chacha20 = "0.9"
+chacha20poly1305 = "0.10"
+curve25519-dalek = { version = "4", default-features = false, features = ["alloc", "zeroize"] }
+hkdf = "0.12"
+subtle = "2.6"
+flate2 = "1"
+generic-array = "0.14"
+anyhow = "1"
+qrcode = { version = "0.14.1", default-features = false }
+gpui-kit = "0.9.1"
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif", "webp", "bmp", "ico", "tiff", "tga", "qoi", "pnm"] }
+rusqlite = { version = "0.32", features = ["bundled", "blob"] }
+cpal = "0.15"
+chrono = { version = "0.4.45", default-features = false, features = ["clock", "std"] }
+rsa = "0.9.10"
+lzma-rs = "0.3.0"
+zstd = "0.14.3"
+wasmtime = { version = "50.0.1", optional = true, default-features = false, features = ["runtime", "cranelift", "std", "anyhow"] }
+getrandom = { version = "0.3", features = ["std"] }
+zip = "9.4.2"
+quick-xml = "0.42.0"
+pdf-extract = "0.12.1"
+calamine = "0.38.0"
+cfb = "0.16.0"
+tar = "0.4"
+zeroize = "1"
+hayro = "0.10.0"
+resvg = { version = "0.51.0", default-features = false, features = ["svgz", "raster-images"] }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+
+[target.'cfg(unix)'.dependencies]
+# `flock` for the single-instance GUI lock (already in the tree via other crates).
+libc = "0.2"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61.2", features = [
+    "Win32_Foundation",
+    "Win32_Graphics_Gdi",
+    "Win32_Graphics_Printing",
+    "Win32_Security",
+    "Win32_Storage_FileSystem",
+    "Win32_Storage_Xps",
+    "Win32_System_JobObjects",
+    "Win32_System_LibraryLoader",
+    "Win32_System_Threading",
+    "Win32_UI_Controls",
+    "Win32_UI_Shell",
+    "Win32_UI_WindowsAndMessaging",
+] }
+
+[dev-dependencies]
+tempfile = "3"
+tokio = { version = "1", features = ["test-util"] }
+
+[lib]
+name = "olaz"
+path = "src/lib.rs"
+
+[[bin]]
+name = "olaz"
+path = "src/main.rs"
+
+
+
+
+
+
+
+[features]
+default = []
+wasm-zproto = ["dep:wasmtime"]
+
+[profile.release]
+# Preserve PE debug/symbol metadata on Windows MSVC builds so unsigned binaries and
+# Inno Setup installers do not trigger Microsoft Defender's stripped-PE ML heuristics (#58).
+# Linux release jobs run `strip` explicitly in CI.
+strip = "none"
+
+[profile.preprod]
+inherits = "release"
+opt-level = 1
+codegen-units = 16
+incremental = true
+lto = false
+debug = 0
+
+[profile.dev]
+debug = 0
+codegen-units = 16
+
+[profile.dev.package."*"]
+opt-level = 2
+
+[profile.test]
+debug = 0
+
+[lints.clippy]
+dbg_macro = "deny"
+todo = "deny"
+unimplemented = "deny"
