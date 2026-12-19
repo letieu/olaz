@@ -1,5 +1,7 @@
 # Olaz
 
+<img width="1394" height="1008" alt="Screenshot 2026-12-19 at 22 10 19" src="https://github.com/user-attachments/assets/1a816dec-5688-47cd-9f3a-5c1d6fcd7902" />
+
 Native **Rust** Zalo desktop client built with GPUI. Talks directly to the Zalo Web/PC HTTP API and WebSocket — no Electron, no Chromium, no Node.js.
 
 > **Disclaimer:** educational and protocol-interoperability research only, non-commercial, not affiliated with VNG / Zalo. No original Zalo binaries or assets are bundled.
