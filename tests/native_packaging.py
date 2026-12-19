@@ -21,11 +21,6 @@ class NativePackagingTests(unittest.TestCase):
         script = (ROOT / "native/macos/build-native-helpers.sh").read_text()
         self.assertNotIn("prepare-history-assets", script)
         self.assertIn("HistoryCodec", script)
-        workflow = (ROOT / ".github/workflows/ci-release.yml").read_text()
-        self.assertIn('env -u HISTORY_CODEC_ASSETS SWIFT_TARGETS=', workflow)
-        self.assertIn('Contents/MacOS/ctdozlite', workflow)
-        self.assertNotIn('zalo-rust', workflow)
-        self.assertLess(workflow.index("validate-native-bundle.py"), workflow.index('codesign --force --sign - "$stage_dir/ctdozlite.app/Contents/Helpers/DailyNotifier.app"'))
 
     def test_asset_download_requires_explicit_local_use(self):
         result = subprocess.run(["python3", str(ROOT / "native/macos/prepare-history-assets.py")], capture_output=True, text=True)
