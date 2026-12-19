@@ -1,19 +1,19 @@
 use anyhow::Result;
 use serde_json::json;
-use zalo_rust::crypto;
-use zalo_rust::param_cipher::ParamCipher;
-use zalo_rust::session::{obj, urlencode, Session, ZPW_TYPE, ZPW_VER};
+use olaz::crypto;
+use olaz::param_cipher::ParamCipher;
+use olaz::session::{obj, urlencode, Session, ZPW_TYPE, ZPW_VER};
 
 #[tokio::main]
 async fn main() -> Result<()> {
     let mut s = Session::new(false, false, false)?;
-    if let Ok(resp) = zalo_rust::login::get_server_info(&s).await {
+    if let Ok(resp) = olaz::login::get_server_info(&s).await {
         if let Some(d) = resp.get("data") {
             s.apply_server_info(d);
         }
     }
 
-    let client_time = zalo_rust::login::unix_now();
+    let client_time = olaz::login::unix_now();
     let payload = obj(&[
         ("language", json!("vi")),
         ("client_time", json!(client_time)),

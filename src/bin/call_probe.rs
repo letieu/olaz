@@ -17,13 +17,13 @@
 use anyhow::{bail, Result};
 use serde_json::{json, Value};
 use std::time::{Duration, Instant};
-use zalo_rust::call::{
+use olaz::call::{
     build_callee_extend_data, build_pure_rust_invite_fields_with_probe, dispatch_send_signal,
     event_media_params, extract_voip_controls, generate_call_session, official_imei,
     poll_voip_controls, start_zrtp_udp_relay_session_with_probe, trace_line, uid_str_to_u32,
     CallType, CtrlPollState,
 };
-use zalo_rust::session::Session;
+use olaz::session::Session;
 
 const POLL_MS: u64 = 700;
 
@@ -225,7 +225,7 @@ async fn main() -> Result<()> {
             println!("cwd:             {}", std::env::current_dir()?.display());
             println!("uin:             {}", li.uin);
             println!("display_name:    {}", li.display_name);
-            println!("imei:            {}", zalo_rust::session::redact_secret(&s.imei));
+            println!("imei:            {}", olaz::session::redact_secret(&s.imei));
             println!("voice_call:      {}", s.domains.voice_call);
             println!("lp_control:      {}", s.domains.lp_control);
             trace_line("PROBE", "info");
@@ -235,7 +235,7 @@ async fn main() -> Result<()> {
         // "bad payload" before blaming the payload.
         "friends" => {
             let want = args.get(1).cloned().unwrap_or_default();
-            let list = zalo_rust::chat::get_friends(&s).await?;
+            let list = olaz::chat::get_friends(&s).await?;
             println!("=== FRIENDS: {} ===", list.len());
             for t in &list {
                 println!("  {}  {}", t.id, t.name);
@@ -260,7 +260,7 @@ async fn main() -> Result<()> {
                 bail!("usage: call_probe friendreq <UID> [MSG]");
             }
             let msg = args.get(2).cloned().unwrap_or_else(|| "test call".into());
-            let r = zalo_rust::chat::send_friend_request(&s, &uid, &msg).await?;
+            let r = olaz::chat::send_friend_request(&s, &uid, &msg).await?;
             println!("friendreq -> {r}");
         }
         "friendaccept" => {
@@ -268,7 +268,7 @@ async fn main() -> Result<()> {
             if uid.is_empty() || uid.starts_with("--") {
                 bail!("usage: call_probe friendaccept <UID>");
             }
-            let r = zalo_rust::chat::accept_friend_request(&s, &uid).await?;
+            let r = olaz::chat::accept_friend_request(&s, &uid).await?;
             println!("friendaccept -> {r}");
         }
         "call" => {
@@ -377,7 +377,7 @@ async fn ws_watch(s: &Session, secs: f64) -> Result<()> {
         println!("tip: set ZCALL_WS_TRACE=1 for raw frames + auth body");
     }
 
-    let mut rx = zalo_rust::socket::spawn(s.clone());
+    let mut rx = olaz::socket::spawn(s.clone());
     let deadline = tokio::time::Instant::now() + Duration::from_secs_f64(secs);
     let mut seen = 0usize;
 
@@ -588,7 +588,7 @@ async fn call(s: &Session, uid: &str, video: bool, zrtp: bool, secs: f64) -> Res
     println!("416 resp:\n{}", pretty(&resp_416));
 
     println!("listening for control events (WS + HTTP poll) for {secs:.0}s ...");
-    let mut ws_rx = zalo_rust::socket::spawn(s.clone());
+    let mut ws_rx = olaz::socket::spawn(s.clone());
     while t0.elapsed().as_secs_f64() < secs {
         let mut events = Vec::new();
         while let Ok(ws_ev) = ws_rx.try_recv() {
@@ -657,7 +657,7 @@ async fn serve(
         auto_answer
     );
     let _ = poll_once(s, &mut st, t0).await;
-    let mut ws_rx = zalo_rust::socket::spawn(s.clone());
+    let mut ws_rx = olaz::socket::spawn(s.clone());
     let mut handled: Vec<i64> = Vec::new();
     let mut zrtp_holds = Vec::new();
 

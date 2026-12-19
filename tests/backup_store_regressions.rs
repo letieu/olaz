@@ -1,6 +1,6 @@
 use rusqlite::Connection;
-use zalo_rust::chat::{apply_vanish_expiry, ChatMessage, Thread};
-use zalo_rust::store::{persist_threads, MessageStore, StoredMessage, StoredThread};
+use olaz::chat::{apply_vanish_expiry, ChatMessage, Thread};
+use olaz::store::{persist_threads, MessageStore, StoredMessage, StoredThread};
 
 fn message(id: &str, thread_id: &str) -> StoredMessage {
     StoredMessage {
@@ -237,7 +237,7 @@ fn migrating_v5_keeps_active_attachments_and_removes_recalled_ones() {
 
 #[test]
 fn persisting_restored_file_keeps_its_kind_even_with_a_generic_snapshot() {
-    use zalo_rust::message_model::MessageKind;
+    use olaz::message_model::MessageKind;
 
     let mut store = MessageStore::open(":memory:").unwrap();
     let mut thread = Thread {
@@ -248,7 +248,7 @@ fn persisting_restored_file_keeps_its_kind_even_with_a_generic_snapshot() {
             ts: 1_793_425_680_000,
             backup_local_id: Some("restored".into()),
             kind: MessageKind::File,
-            wire_ref: zalo_rust::message_model::WireMessageRef::from_raw(
+            wire_ref: olaz::message_model::WireMessageRef::from_raw(
                 &serde_json::json!({"msgId": "restored"}),
             ),
             ..Default::default()

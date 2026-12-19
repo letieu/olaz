@@ -3,12 +3,12 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Barrier};
 
-use zalo_rust::account_manager::delete_saved_account_in;
-use zalo_rust::scheduler::{
+use olaz::account_manager::delete_saved_account_in;
+use olaz::scheduler::{
     claim_due_scheduled_messages, list_pending_scheduled, recover_stale_sending_messages,
     schedule_message, update_scheduled_message,
 };
-use zalo_rust::storage_manager::{relocate_storage_dirs, write_unique_file_atomic};
+use olaz::storage_manager::{relocate_storage_dirs, write_unique_file_atomic};
 
 struct TempDirGuard(PathBuf);
 

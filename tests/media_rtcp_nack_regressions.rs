@@ -1,10 +1,10 @@
-use zalo_rust::media::{
+use olaz::media::{
     build_audio_rtcp_sr_sdes, build_rtp_packet_with_twcc, extract_rtp_opus_payload,
     extract_rtp_twcc_seq, parse_rtcp_nack_seqs, AudioNackCache, RxStats, TwccFeedbackTracker,
     AUDIO_NACK_CACHE_SIZE, AUDIO_NACK_RESEND_COOLDOWN_MS, SAMPLE_RATE, VIDEO_NACK_CACHE_SIZE,
     VIDEO_NACK_RESEND_COOLDOWN_MS,
 };
-use zalo_rust::voip_log::{describe_rtcp, parse_rtp};
+use olaz::voip_log::{describe_rtcp, parse_rtp};
 
 #[test]
 fn audio_rtcp_sr_sdes_matches_wire_layout_and_roundtrips_with_voip_log() {

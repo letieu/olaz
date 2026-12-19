@@ -1,5 +1,5 @@
 use image::{ImageEncoder, Rgba, RgbaImage};
-use zalo_rust::image_print::{
+use olaz::image_print::{
     apply_image_transforms, apply_preview_rgba_transforms, compute_page_tiles,
     compute_print_layout, decode_printable_image, effective_print_dpi, list_printers, page_size_mm,
     parse_lpstat_output, render_page_png_bytes, rgba_to_bottom_up_bgra_on_white,

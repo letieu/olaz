@@ -6,7 +6,7 @@
 
 use anyhow::{bail, Result};
 use std::time::{Duration, Instant};
-use zalo_rust::session::Session;
+use olaz::session::Session;
 
 #[tokio::main]
 async fn main() -> Result<()> {
@@ -17,31 +17,31 @@ async fn main() -> Result<()> {
         bail!("Không đọc được session.json ({e})");
     }
     let li = s.login.clone().unwrap();
-    zalo_rust::account_manager::set_active_uin(&li.uin);
+    olaz::account_manager::set_active_uin(&li.uin);
     println!("✓ Session: {} ({})", li.display_name, li.uin);
 
     // Nối WS để nhận events.
-    let mut rx = zalo_rust::socket::spawn(s.clone());
-    if !zalo_rust::socket::wait_until_connected(Duration::from_secs(15), || false).await {
+    let mut rx = olaz::socket::spawn(s.clone());
+    if !olaz::socket::wait_until_connected(Duration::from_secs(15), || false).await {
         bail!("WebSocket chưa xác thực trong 15 giây");
     }
 
     // Lấy thread cache → resolve globalId thật qua getprofiles/v2 + getmg-v2.
-    let threads = zalo_rust::chat::load_threads_cache();
+    let threads = olaz::chat::load_threads_cache();
     println!("✓ Cached threads: {}", threads.len());
     for t in threads.iter().take(10) {
         println!("    - {} ({}, group={})", t.name, t.id, t.is_group);
     }
-    let partitions = zalo_rust::chat::resolve_thread_partitions(&s, &threads).await;
+    let partitions = olaz::chat::resolve_thread_partitions(&s, &threads).await;
     println!("✓ globalId partitions ({}): {partitions:?}", partitions.len());
 
     // Mở session V2 + gửi 590 với partition thật.
-    let sync_id = zalo_rust::chat::wake_phone_sync_v2(&s).await?;
+    let sync_id = olaz::chat::wake_phone_sync_v2(&s).await?;
     println!("✓ syncId: {sync_id}");
-    if !zalo_rust::socket::wait_until_connected(Duration::from_secs(15), || false).await {
+    if !olaz::socket::wait_until_connected(Duration::from_secs(15), || false).await {
         bail!("WebSocket ngắt kết nối trước khi gửi cmd 590");
     }
-    let sent = zalo_rust::chat::send_sync_v2_request_with_queries(&s, &sync_id, &partitions)?;
+    let sent = olaz::chat::send_sync_v2_request_with_queries(&s, &sync_id, &partitions)?;
     println!("✓ 590 đã gửi: {sent}");
     if !sent {
         bail!("Không gửi được cmd 590 qua WebSocket đã xác thực");
@@ -81,21 +81,21 @@ async fn main() -> Result<()> {
                             saw_batch = true;
                             // Parse batch events của mình → import ngay (cùng keys trong RAM).
                             let data_node = ev.payload.get("data").unwrap_or(&ev.payload);
-                            for batch in zalo_rust::chat::extract_mobile_sync_controls(data_node) {
-                                if let zalo_rust::chat::MobileSyncControlEvent::SyncV2Batch { url, sync_id: sid, batch_type, is_last } = batch {
+                            for batch in olaz::chat::extract_mobile_sync_controls(data_node) {
+                                if let olaz::chat::MobileSyncControlEvent::SyncV2Batch { url, sync_id: sid, batch_type, is_last } = batch {
                                     if sid != sync_id { continue; }
                                     if batch_type == 2 {
                                         println!("  → IMPORT META {url}...");
-                                        match zalo_rust::history_sync::import_sync_v2_meta(&s, &url).await {
+                                        match olaz::history_sync::import_sync_v2_meta(&s, &url).await {
                                             Ok(meta) => {
                                                 println!("  ✓ META OK session={}", meta.session_id);
-                                                zalo_rust::history_sync::record_sync_v2_session(&sid, &meta.session_id);
+                                                olaz::history_sync::record_sync_v2_session(&sid, &meta.session_id);
                                             }
                                             Err(e) => println!("  ✗ META FAIL: {e}"),
                                         }
                                     } else if batch_type == 1 {
                                         println!("  → IMPORT MSG is_last={is_last} {url}...");
-                                        match zalo_rust::history_sync::import_sync_v2_messages(&s, &url, is_last).await {
+                                        match olaz::history_sync::import_sync_v2_messages(&s, &url, is_last).await {
                                             Ok(n) => {
                                                 println!("  ✓ MSG OK: {n} tin");
                                                 if is_last {
@@ -117,11 +117,11 @@ async fn main() -> Result<()> {
 
     // Dọn session với mã số nguyên chuẩn (1 = SyncSuccess, 2 = Error).
     let reason = if done_last {
-        zalo_rust::socket::SYNC_DISPOSE_SUCCESS
+        olaz::socket::SYNC_DISPOSE_SUCCESS
     } else {
-        zalo_rust::socket::SYNC_DISPOSE_ERROR
+        olaz::socket::SYNC_DISPOSE_ERROR
     };
-    zalo_rust::socket::send_sync_ack_delete(&sync_id, reason);
+    olaz::socket::send_sync_ack_delete(&sync_id, reason);
     // Đợi 2s nhận ACK cmd=591 từ server.
     tokio::time::sleep(Duration::from_secs(2)).await;
     while let Ok(ev) = rx.try_recv() {

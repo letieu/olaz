@@ -1,4 +1,4 @@
-use zalo_rust::media::{
+use olaz::media::{
     is_stale_media_datagram, BoundedAudioBuffer, CaptureResampler, PlaybackResampler,
     CAPTURE_MAX_SAMPLES, CAPTURE_TARGET_SAMPLES, FRAME_SAMPLES, PLAYBACK_MAX_SAMPLES,
     PLAYBACK_TARGET_SAMPLES, SAMPLE_RATE,

@@ -12,10 +12,10 @@ use anyhow::Result;
 use base64::{engine::general_purpose::STANDARD as B64, Engine};
 use serde_json::Value;
 
-use zalo_rust::crypto::{decode_aes, parse_secret_key};
+use olaz::crypto::{decode_aes, parse_secret_key};
 
 fn candidate_keys(session_path: &str) -> Result<Vec<(String, Vec<u8>)>> {
-    let saved: Value = zalo_rust::session_vault::read_session_value(std::path::Path::new(session_path))?;
+    let saved: Value = olaz::session_vault::read_session_value(std::path::Path::new(session_path))?;
     let mut out: Vec<(String, Vec<u8>)> = Vec::new();
     let mut seen: BTreeSet<Vec<u8>> = BTreeSet::new();
     let mut push = |label: &str, k: Vec<u8>, out: &mut Vec<(String, Vec<u8>)>| {

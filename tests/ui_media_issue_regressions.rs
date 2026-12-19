@@ -2,7 +2,7 @@ use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
 use eframe::egui;
-use zalo_rust::gui::{
+use olaz::gui::{
     clamp_progress_fraction, clickable_row_with_bg, hd_cache_key, image_viewer_fetch_exhausted,
     image_viewer_wheel_zoom, run_bounded_pipe_command, toast_has_leading_icon,
     IMAGE_VIEWER_WHEEL_ZOOM_STEP,

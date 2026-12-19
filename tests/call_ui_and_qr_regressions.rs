@@ -1,9 +1,9 @@
-use zalo_rust::endpoints;
-use zalo_rust::gui::{
+use olaz::endpoints;
+use olaz::gui::{
     call_bottom_panel_height, compute_call_incoming_columns, compute_call_top_bar_layout,
 };
-use zalo_rust::qr::{format_qr_transport_error, qr_auth_candidates};
-use zalo_rust::session::Domains;
+use olaz::qr::{format_qr_transport_error, qr_auth_candidates};
+use olaz::session::Domains;
 
 #[test]
 fn call_incoming_columns_never_overlap_across_widths() {

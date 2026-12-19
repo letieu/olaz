@@ -1,10 +1,10 @@
 use std::collections::HashSet;
 
-use zalo_rust::media_resources::ResourceLru;
-use zalo_rust::mem_compact::{
+use olaz::media_resources::ResourceLru;
+use olaz::mem_compact::{
     decompress_zstd, decompress_zstd_dict, CompactText, CompressedTextCache,
 };
-use zalo_rust::store::MessageStore;
+use olaz::store::MessageStore;
 
 fn synthetic_payload() -> String {
     let messages = (0..48)
@@ -35,8 +35,8 @@ fn compact_text_compresses_synthetic_zalo_json_and_round_trips() {
 fn zstd_decompression_respects_output_limits() {
     let payload = synthetic_payload();
     let plain = payload.as_bytes();
-    let standard = zalo_rust::mem_compact::compress_zstd(plain, 3).expect("synthetic data compresses");
-    let dictionary = zalo_rust::mem_compact::compress_zstd_dict(plain).expect("synthetic data compresses");
+    let standard = olaz::mem_compact::compress_zstd(plain, 3).expect("synthetic data compresses");
+    let dictionary = olaz::mem_compact::compress_zstd_dict(plain).expect("synthetic data compresses");
     assert!(decompress_zstd(&standard, plain.len() - 1).is_none());
     assert!(decompress_zstd_dict(&dictionary, plain.len() - 1).is_none());
     assert_eq!(decompress_zstd(&standard, plain.len()).as_deref(), Some(plain));
@@ -68,18 +68,18 @@ fn compressed_text_cache_enforces_entry_and_byte_budgets() {
 #[test]
 fn inactive_thread_trim_preserves_active_and_keeps_newest_inactive_messages() {
     let mut threads = vec![
-        zalo_rust::chat::Thread {
+        olaz::chat::Thread {
             id: "active".into(),
-            messages: (0..5).map(|i| zalo_rust::chat::ChatMessage { id: i.to_string(), ..Default::default() }).collect(),
+            messages: (0..5).map(|i| olaz::chat::ChatMessage { id: i.to_string(), ..Default::default() }).collect(),
             ..Default::default()
         },
-        zalo_rust::chat::Thread {
+        olaz::chat::Thread {
             id: "inactive".into(),
-            messages: (0..6).map(|i| zalo_rust::chat::ChatMessage { id: i.to_string(), ..Default::default() }).collect(),
+            messages: (0..6).map(|i| olaz::chat::ChatMessage { id: i.to_string(), ..Default::default() }).collect(),
             ..Default::default()
         },
     ];
-    let trimmed = zalo_rust::mem_compact::trim_inactive_threads(&mut threads, Some("active"), 2);
+    let trimmed = olaz::mem_compact::trim_inactive_threads(&mut threads, Some("active"), 2);
     assert_eq!(trimmed, vec!["inactive"]);
     assert_eq!(threads[0].messages.len(), 5);
     assert_eq!(threads[1].messages.iter().map(|m| m.id.as_str()).collect::<Vec<_>>(), ["4", "5"]);

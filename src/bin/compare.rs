@@ -91,7 +91,7 @@ fn main() -> anyhow::Result<()> {
     println!("=== request fields (decoded) ===");
     for (k, v) in &f {
         let shown = if k == "enk" {
-            zalo_rust::session::redact_secret(v)
+            olaz::session::redact_secret(v)
         } else if v.len() > 70 {
             format!("{}… (len {})", &v[..40.min(v.len())], v.len())
         } else {
@@ -147,7 +147,7 @@ fn main() -> anyhow::Result<()> {
             }
         }
     } else {
-        println!("decrypt failed with enk={}", zalo_rust::session::redact_secret(&enk));
+        println!("decrypt failed with enk={}", olaz::session::redact_secret(&enk));
     }
 
     if let Some(zcid) = f.get("zcid") {
