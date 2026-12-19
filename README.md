@@ -17,7 +17,7 @@ Native **Rust** Zalo desktop client built with GPUI. Talks directly to the Zalo 
 Requirements: Rust stable, CMake 3.15+ (with CMake 4.x set `CMAKE_POLICY_VERSION_MINIMUM=3.5`), a C/C++ compiler, optional `ffmpeg` for video calls.
 
 ```bash
-git clone https://github.com/bananasoftware01/olaz.git
+git clone https://github.com/letieu/olaz.git
 cd olaz
 CMAKE_POLICY_VERSION_MINIMUM=3.5 cargo build --release --locked --bin olaz
 ```

@@ -5,7 +5,7 @@ edition = "2021"
 authors = ["TIPC1110 <tienichpc1110@gmail.com>", "Đỗ Thành (thanhdo1110) <https://github.com/thanhdo1110>"]
 description = "Lightweight, high-performance native Zalo PC client written in Rust (zero Node.js, zero Electron)"
 homepage = "https://ctdozlite.ctdo.net/"
-repository = "https://github.com/ctdoteam1110/ctdozlite"
+repository = "https://github.com/letieu/olaz"
 license = "MIT OR Apache-2.0"
 default-run = "olaz"
 
