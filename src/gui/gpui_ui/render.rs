@@ -181,6 +181,7 @@ impl ZaloGpuiApp {
                 && window.is_window_active(),
         );
         self.advance_smooth_scroll(window);
+        self.advance_copy_flash(window);
         self.sync_smooth_caret(window, cx);
 
         let total_unread: usize = self

@@ -21,6 +21,88 @@ use crate::chat::{ChatMessage, Thread};
 pub(super) const APP_NAME: &str = "Olaz";
 pub(super) const MESSAGE_RENDER_WINDOW: usize = 240;
 
+/// Frames a yank highlight stays visible (frame-counted, no timer). At 60fps
+/// that is a ~400ms fade.
+pub(super) const COPY_FLASH_FRAMES: u32 = 24;
+
+/// A saved composer preset: text, a file path, or an image path (with optional caption).
+#[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
+pub struct MessagePreset {
+    pub name: String,
+    pub text: String,
+    pub path: String,
+}
+
+impl MessagePreset {
+    pub fn kind(&self) -> &'static str {
+        let path = self.path.trim();
+        if path.is_empty() {
+            "text"
+        } else if super::attachments::is_image_path(std::path::Path::new(path)) {
+            "image"
+        } else {
+            "file"
+        }
+    }
+
+    pub fn hint(&self) -> String {
+        let path = self.path.trim();
+        if path.is_empty() {
+            let line = self.text.lines().next().unwrap_or("").trim();
+            let preview: String = line.chars().take(40).collect();
+            if line.is_empty() {
+                "text".to_string()
+            } else if line.chars().count() > 40 {
+                format!("text · {preview}…")
+            } else {
+                format!("text · {preview}")
+            }
+        } else {
+            let file = std::path::Path::new(path)
+                .file_name()
+                .and_then(|n| n.to_str())
+                .unwrap_or(path);
+            if self.text.trim().is_empty() {
+                format!("{} · {file}", self.kind())
+            } else {
+                format!("{} · {file} + caption", self.kind())
+            }
+        }
+    }
+}
+
+/// Replace an existing preset with the same (case-insensitive) name, else append.
+/// Returns `true` when an existing preset was replaced.
+pub fn upsert_preset(presets: &mut Vec<MessagePreset>, preset: MessagePreset) -> bool {
+    let name = preset.name.trim().to_string();
+    if name.is_empty() {
+        return false;
+    }
+    if let Some(existing) = presets
+        .iter_mut()
+        .find(|p| p.name.trim().eq_ignore_ascii_case(&name))
+    {
+        *existing = preset;
+        true
+    } else {
+        presets.push(preset);
+        false
+    }
+}
+
+/// Best accent-folded match score of a preset's name, text or file path.
+pub fn preset_search_score(preset: &MessagePreset, query: &str) -> Option<i32> {
+    let query = query.trim();
+    if query.is_empty() {
+        return Some(0);
+    }
+    palette_match_score(&preset.name, query)
+        .map(|s| s + 120)
+        .or_else(|| palette_match_score(&preset.text, query))
+        .or_else(|| palette_match_score(&preset.path, query))
+}
+
 actions!(
     zalo,
     [
@@ -118,6 +200,7 @@ pub(super) enum PaletteFolder {
     Pinned,
     Later,
     Messages,
+    Presets,
 }
 
 #[derive(Clone)]
@@ -126,6 +209,9 @@ pub(super) enum PaletteAction {
     OpenPinnedFolder,
     OpenLaterFolder,
     OpenMessagesFolder,
+    OpenPresetsFolder,
+    SavePresetPrompt,
+    UsePreset(usize),
     Message {
         thread_id: String,
         message_id: String,
@@ -151,6 +237,8 @@ pub(super) enum PaletteCommand {
     DeferThread,
     HandleDone,
     AttachFile,
+    InsertPreset,
+    SaveComposerPreset,
     ExportCookie,
 }
 
@@ -163,6 +251,280 @@ pub fn step_index(current: usize, delta: isize, min: usize, max_exclusive: usize
         return None;
     }
     Some(next as usize)
+}
+
+/// Inclusive `(min, max)` message-index range covered by a visual selection.
+pub fn visual_range(anchor: usize, cursor: usize) -> (usize, usize) {
+    (anchor.min(cursor), anchor.max(cursor))
+}
+
+/// Clamp a char offset to the last char of `text` (0 for empty text).
+pub fn clamp_char_offset(text: &str, offset: usize) -> usize {
+    match text.chars().count() {
+        0 => 0,
+        count => offset.min(count - 1),
+    }
+}
+
+/// Step the char cursor one char, wrapping across messages and skipping
+/// system notices; stays put at the buffer ends.
+pub fn step_char_cursor(
+    messages: &[ChatMessage],
+    current: usize,
+    offset: usize,
+    delta: isize,
+) -> (usize, usize) {
+    let Some(msg) = messages.get(current) else {
+        return (current, offset);
+    };
+    let offset = clamp_char_offset(&msg.text, offset);
+    let find = |from: usize, step: isize| {
+        let mut ix = from as isize + step;
+        while ix >= 0 && (ix as usize) < messages.len() {
+            if !messages::is_system_notice_message(&messages[ix as usize]) {
+                return Some(ix as usize);
+            }
+            ix += step;
+        }
+        None
+    };
+    if delta > 0 {
+        if offset + 1 < msg.text.chars().count() {
+            (current, offset + 1)
+        } else if let Some(next) = find(current, 1) {
+            (next, 0)
+        } else {
+            (current, offset)
+        }
+    } else if offset > 0 {
+        (current, offset - 1)
+    } else if let Some(prev) = find(current, -1) {
+        (
+            prev,
+            clamp_char_offset(&messages[prev].text, usize::MAX),
+        )
+    } else {
+        (current, offset)
+    }
+}
+
+/// Word motion over all messages as one buffer (messages separated by a
+/// virtual newline; system/empty messages skipped). `kind` is `w`/`b`/`e`;
+/// `big` treats any non-whitespace run as one word (vim `W/B/E`).
+pub fn word_step(
+    messages: &[ChatMessage],
+    pos: (usize, usize),
+    kind: char,
+    big: bool,
+) -> (usize, usize) {
+    enum Entry {
+        Sep,
+        Ch(usize, usize, char),
+    }
+    let mut entries: Vec<Entry> = Vec::new();
+    for (index, msg) in messages.iter().enumerate() {
+        if messages::is_system_notice_message(msg) || msg.text.is_empty() {
+            continue;
+        }
+        if !entries.is_empty() {
+            entries.push(Entry::Sep);
+        }
+        for (offset, ch) in msg.text.chars().enumerate() {
+            entries.push(Entry::Ch(index, offset, ch));
+        }
+    }
+    if entries.is_empty() {
+        return pos;
+    }
+    let class = |entry: &Entry| match entry {
+        Entry::Sep => 0,
+        Entry::Ch(_, _, ch) => {
+            if ch.is_whitespace() {
+                0
+            } else if big || ch.is_alphanumeric() || *ch == '_' {
+                1
+            } else {
+                2
+            }
+        }
+    };
+    let len = entries.len();
+    let mut i = entries
+        .iter()
+        .position(|e| matches!(e, Entry::Ch(m, o, _) if (*m, *o) >= pos))
+        .unwrap_or(len - 1);
+    match kind {
+        'b' => {
+            if i > 0 {
+                i -= 1;
+                while i > 0 && class(&entries[i]) == 0 {
+                    i -= 1;
+                }
+                if class(&entries[i]) != 0 {
+                    let c = class(&entries[i]);
+                    while i > 0 && class(&entries[i - 1]) == c {
+                        i -= 1;
+                    }
+                }
+            }
+        }
+        'e' => {
+            if i + 1 < len {
+                i += 1;
+                while i < len && class(&entries[i]) == 0 {
+                    i += 1;
+                }
+                if i < len {
+                    let c = class(&entries[i]);
+                    while i + 1 < len && class(&entries[i + 1]) == c {
+                        i += 1;
+                    }
+                }
+            }
+        }
+        _ => {
+            let c = class(&entries[i]);
+            if c != 0 {
+                while i < len && class(&entries[i]) == c {
+                    i += 1;
+                }
+            }
+            while i < len && class(&entries[i]) == 0 {
+                i += 1;
+            }
+        }
+    }
+    while i < len {
+        if let Entry::Ch(m, o, _) = entries[i] {
+            return (m, o);
+        }
+        i += 1;
+    }
+    while i > 0 {
+        i -= 1;
+        if let Entry::Ch(m, o, _) = entries[i] {
+            return (m, o);
+        }
+    }
+    pos
+}
+
+/// Normalize an anchor/cursor `(message, char)` pair into reading order.
+pub fn visual_order(
+    anchor: (usize, usize),
+    cursor: (usize, usize),
+) -> ((usize, usize), (usize, usize)) {
+    if anchor <= cursor {
+        (anchor, cursor)
+    } else {
+        (cursor, anchor)
+    }
+}
+
+/// Char range `(start, end)` a message at `index` contributes to a visual
+/// selection; `linewise` takes the whole message. Offsets clamp at use.
+pub fn visual_message_char_range(
+    anchor: (usize, usize),
+    cursor: (usize, usize),
+    linewise: bool,
+    index: usize,
+) -> Option<(usize, usize)> {
+    let ((start_msg, start_off), (end_msg, end_off)) = visual_order(anchor, cursor);
+    if index < start_msg || index > end_msg {
+        return None;
+    }
+    if linewise {
+        return Some((0, usize::MAX));
+    }
+    let start = if index == start_msg { start_off } else { 0 };
+    let end = if index == end_msg { end_off } else { usize::MAX };
+    Some((start, end))
+}
+
+/// Byte range of the inclusive char range in `text`, clamped to its chars.
+pub fn char_range_to_bytes(text: &str, start: usize, end: usize) -> Option<std::ops::Range<usize>> {
+    let count = text.chars().count();
+    if count == 0 {
+        return None;
+    }
+    let start = start.min(count - 1);
+    let end = end.min(count - 1).max(start);
+    let mut start_byte = text.len();
+    let mut end_byte = text.len();
+    for (index, (byte, ch)) in text.char_indices().enumerate() {
+        if index == start {
+            start_byte = byte;
+        }
+        if index == end {
+            end_byte = byte + ch.len_utf8();
+            break;
+        }
+    }
+    Some(start_byte..end_byte)
+}
+
+/// Text of the inclusive charwise `anchor`..`cursor` selection, plus how many
+/// messages contributed. Whole-message selections join with a blank line;
+/// selections that cut a message join with a single newline. System notices
+/// and whitespace-only whole messages are skipped.
+pub fn visual_selection_text(
+    messages: &[ChatMessage],
+    anchor: (usize, usize),
+    cursor: (usize, usize),
+    linewise: bool,
+) -> (String, usize) {
+    let ((lo, lo_off), (hi, hi_off)) = visual_order(anchor, cursor);
+    let Some(range) = messages.get(lo..=hi) else {
+        return (String::new(), 0);
+    };
+    let mut segments: Vec<(String, bool)> = Vec::new();
+    for (offset, msg) in range.iter().enumerate() {
+        if messages::is_system_notice_message(msg) {
+            continue;
+        }
+        let index = lo + offset;
+        let chars: Vec<char> = msg.text.chars().collect();
+        if chars.is_empty() {
+            continue;
+        }
+        let last = chars.len() - 1;
+        let start = clamp_char_offset(&msg.text, if index == lo { lo_off } else { 0 });
+        let end = clamp_char_offset(&msg.text, if index == hi { hi_off } else { last });
+        let (start, end) = if linewise {
+            (0, last)
+        } else {
+            (start, end.max(start))
+        };
+        let whole = start == 0 && end == last;
+        let segment: String = chars[start..=end].iter().collect();
+        let segment = if whole {
+            segment.trim_end().to_string()
+        } else {
+            segment
+        };
+        if whole && segment.trim().is_empty() {
+            continue;
+        }
+        segments.push((segment, whole));
+    }
+    let count = segments.len();
+    let all_whole = segments.iter().all(|(_, whole)| *whole);
+    let separator = if all_whole { "\n\n" } else { "\n" };
+    let text = segments
+        .into_iter()
+        .map(|(segment, _)| segment)
+        .collect::<Vec<_>>()
+        .join(separator);
+    (text, count)
+}
+
+/// Ease (smoothstep) of the yank highlight: 1 at copy time, 0 when expired.
+pub fn copy_flash_strength(remaining: u32, total: u32) -> f32 {
+    if total == 0 || remaining == 0 {
+        return 0.0;
+    }
+    let t = remaining.min(total) as f32 / total as f32;
+    t * t * (3.0 - 2.0 * t)
 }
 
 /// Spring `(stiffness, damping, mass)` for the gliding composer caret, matching ghostty cursor_glide.glsl's 140ms EaseOutCubic: critically damped (zeta=1, no overshoot) at omega=55/s, so a 60px word jump is ~95% caught up within 100ms and settled within ~250ms.
@@ -620,6 +982,7 @@ pub struct ZaloGpuiApp {
     palette_selected: usize,
     palette_prefix: char,
     palette_folder: PaletteFolder,
+    palette_save_preset: bool,
     tree_collapsed: [bool; 4],
     status_msg: String,
     toast: Option<String>,
@@ -651,6 +1014,11 @@ pub struct ZaloGpuiApp {
     root_focus: FocusHandle,
     prev_focus: Option<FocusHandle>,
     cursor_message_id: Option<String>,
+    visual_anchor: Option<(String, usize)>,
+    visual_linewise: bool,
+    cursor_char_offset: usize,
+    copy_flash: Option<((String, usize), (String, usize))>,
+    copy_flash_frames: u32,
     pending_g: bool,
     pending_space: bool,
     jump_back: Vec<JumpPos>,
@@ -668,6 +1036,7 @@ pub struct ZaloGpuiApp {
     reaction_inbox: crate::reactions::ReactionInbox,
     _voice_player: Option<crate::audio::VoicePlaybackHandle>,
     pending_open_thread: Option<String>,
+    startup_settled: bool,
     window_active: bool,
     notification_response_registered: bool,
     notification_seq: u64,
@@ -1187,7 +1556,7 @@ impl ZaloGpuiApp {
             |this, state, event, window, cx| {
                 if matches!(event, InputEvent::Change) {
                     let mut value = state.read(cx).value().to_string();
-                    if this.palette_prefix == '>' {
+                    if this.palette_prefix == '>' && !this.palette_save_preset {
                         if let Some(first) = value.chars().next() {
                             if matches!(first, '/' | ':' | '>') {
                                 this.palette_prefix = first;
@@ -1263,6 +1632,7 @@ impl ZaloGpuiApp {
             palette_selected: 0,
             palette_prefix: '>',
             palette_folder: PaletteFolder::None,
+            palette_save_preset: false,
             tree_collapsed: [false, false, false, true],
             status_msg: if is_logged_in {
                 "Online · Real-time sync".into()
@@ -1296,6 +1666,11 @@ impl ZaloGpuiApp {
             root_focus: cx.focus_handle(),
             prev_focus: None,
             cursor_message_id: None,
+            visual_anchor: None,
+            visual_linewise: false,
+            cursor_char_offset: 0,
+            copy_flash: None,
+            copy_flash_frames: 0,
             pending_g: false,
             pending_space: false,
             jump_back: Vec::new(),
@@ -1313,6 +1688,7 @@ impl ZaloGpuiApp {
             reaction_inbox: crate::reactions::ReactionInbox::default(),
             _voice_player: None,
             pending_open_thread: None,
+            startup_settled: false,
             window_active: false,
             notification_response_registered: false,
             notification_seq: 0,
@@ -1714,6 +2090,7 @@ impl ZaloGpuiApp {
             self.message_search_current = 0;
             self.reaction_prompt = None;
             self.reaction_prompt_index = 0;
+            self.clear_visual();
             self.pending_double_esc = false;
             self.smooth_scroll_target_y = None;
             self.composer_vim.set_insert();
@@ -1763,6 +2140,245 @@ impl ZaloGpuiApp {
             }
         }
         (!thread.messages.is_empty()).then(|| thread.messages.len() - 1)
+    }
+
+    fn clear_visual(&mut self) {
+        self.visual_anchor = None;
+        self.visual_linewise = false;
+    }
+
+    fn visual_anchor_index(&self, thread: &Thread) -> Option<(usize, usize)> {
+        let (key, offset) = self.visual_anchor.as_ref()?;
+        thread
+            .messages
+            .iter()
+            .position(|m| &message_key(m) == key)
+            .map(|index| (index, *offset))
+    }
+
+    /// Normalized `((start_msg, start_char), (end_msg, end_char))` selection.
+    pub(super) fn visual_active_range(
+        &self,
+        thread: &Thread,
+    ) -> Option<((usize, usize), (usize, usize))> {
+        let anchor = self.visual_anchor_index(thread)?;
+        let cursor = self.cursor_message_index(thread)?;
+        let cursor_text = thread.messages.get(cursor).map(|m| m.text.as_str())?;
+        let cursor = (cursor, clamp_char_offset(cursor_text, self.cursor_char_offset));
+        Some(visual_order(anchor, cursor))
+    }
+
+    fn toggle_visual(&mut self, window: &mut Window, cx: &mut Context<Self>, linewise: bool) {
+        if self.visual_anchor.is_some() {
+            if self.visual_linewise == linewise {
+                self.clear_visual();
+            } else {
+                self.visual_linewise = linewise;
+            }
+        } else {
+            // Anchor at the NORMAL-mode char cursor, wherever the user put it.
+            self.clamp_cursor_offset();
+            let Some(idx) = self.selected_thread_index() else {
+                return;
+            };
+            let thread = &self.threads[idx];
+            let Some(cursor) = self.cursor_message_index(thread) else {
+                return;
+            };
+            let offset = self.cursor_char_offset;
+            self.visual_anchor = thread
+                .messages
+                .get(cursor)
+                .map(|msg| (message_key(msg), offset));
+            self.visual_linewise = linewise;
+        }
+        self.pending_g = false;
+        self.chat_focus.focus(window, cx);
+        cx.notify();
+    }
+
+    fn clamp_cursor_offset(&mut self) {
+        let Some(idx) = self.selected_thread_index() else {
+            return;
+        };
+        let thread = &self.threads[idx];
+        if let Some(cursor) = self
+            .cursor_message_index(thread)
+            .and_then(|ix| thread.messages.get(ix))
+        {
+            self.cursor_char_offset = clamp_char_offset(&cursor.text, self.cursor_char_offset);
+        }
+    }
+
+    fn move_visual_message(&mut self, delta: isize, window: &mut Window, cx: &mut Context<Self>) {
+        self.move_message_cursor(delta, window, cx);
+        self.clamp_cursor_offset();
+    }
+
+    fn set_char_cursor(
+        &mut self,
+        idx: usize,
+        pos: (usize, usize),
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if let Some(msg) = self.threads[idx].messages.get(pos.0) {
+            let key = message_key(msg);
+            self.cursor_message_id = Some(key);
+        }
+        self.cursor_char_offset = pos.1;
+        self.scroll_to_message_child(idx, pos.0, window, cx);
+    }
+
+    /// `h`/`l`: step the char cursor, wrapping across messages.
+    fn move_cursor_chars(&mut self, delta: isize, window: &mut Window, cx: &mut Context<Self>) {
+        if self.visual_linewise {
+            return;
+        }
+        let Some(idx) = self.selected_thread_index() else {
+            return;
+        };
+        let next = {
+            let thread = &self.threads[idx];
+            let Some(current) = self.cursor_message_index(thread) else {
+                return;
+            };
+            step_char_cursor(
+                &thread.messages,
+                current,
+                self.cursor_char_offset,
+                delta,
+            )
+        };
+        self.set_char_cursor(idx, next, window, cx);
+    }
+
+    /// `w`/`b`/`e` (and `W/B/E`): word motions over the whole thread buffer.
+    fn move_cursor_word(
+        &mut self,
+        kind: char,
+        big: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.visual_linewise {
+            return;
+        }
+        let Some(idx) = self.selected_thread_index() else {
+            return;
+        };
+        let next = {
+            let thread = &self.threads[idx];
+            let Some(current) = self.cursor_message_index(thread) else {
+                return;
+            };
+            let offset = clamp_char_offset(
+                &thread.messages[current].text,
+                self.cursor_char_offset,
+            );
+            word_step(&thread.messages, (current, offset), kind, big)
+        };
+        self.set_char_cursor(idx, next, window, cx);
+    }
+
+    /// `o`: exchange the visual anchor and cursor ends.
+    fn swap_visual_ends(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(anchor_offset) = self.visual_anchor.as_ref().map(|(_, offset)| *offset) else {
+            return;
+        };
+        let Some(idx) = self.selected_thread_index() else {
+            return;
+        };
+        let Some(cursor) = self.cursor_message_index(&self.threads[idx]) else {
+            return;
+        };
+        let Some(cursor_msg) = self.threads[idx].messages.get(cursor) else {
+            return;
+        };
+        let cursor_key = message_key(cursor_msg);
+        self.clamp_cursor_offset();
+        self.visual_anchor = Some((cursor_key, self.cursor_char_offset));
+        self.cursor_char_offset = anchor_offset;
+        self.clamp_cursor_offset();
+        self.scroll_to_message_child(idx, cursor, window, cx);
+    }
+
+    fn start_copy_flash(&mut self, anchor: (String, usize), cursor: (String, usize)) {
+        self.copy_flash = Some((anchor, cursor));
+        self.copy_flash_frames = COPY_FLASH_FRAMES;
+    }
+
+    fn copy_flash_range(&self, thread: &Thread) -> Option<((usize, usize), (usize, usize))> {
+        let ((anchor_key, anchor_off), (cursor_key, cursor_off)) = self.copy_flash.as_ref()?;
+        let anchor = thread
+            .messages
+            .iter()
+            .position(|m| &message_key(m) == anchor_key)
+            .map(|index| (index, *anchor_off))?;
+        let cursor = thread
+            .messages
+            .iter()
+            .position(|m| &message_key(m) == cursor_key)
+            .map(|index| (index, *cursor_off))?;
+        Some(visual_order(anchor, cursor))
+    }
+
+    fn advance_copy_flash(&mut self, window: &mut Window) {
+        if self.copy_flash_frames > 0 {
+            self.copy_flash_frames -= 1;
+            window.on_next_frame(|_, cx| cx.refresh_windows());
+        }
+    }
+
+    fn copy_visual_selection(&mut self, cx: &mut Context<Self>) {
+        let Some(idx) = self.selected_thread_index() else {
+            return;
+        };
+        let (text, count, flash) = {
+            let thread = &self.threads[idx];
+            match self.visual_active_range(thread) {
+                Some((anchor, cursor)) => {
+                    let flash = thread
+                        .messages
+                        .get(anchor.0)
+                        .zip(thread.messages.get(cursor.0))
+                        .map(|(first, last)| {
+                            let first_off = if self.visual_linewise { 0 } else { anchor.1 };
+                            let last_off = if self.visual_linewise {
+                                usize::MAX
+                            } else {
+                                cursor.1
+                            };
+                            (
+                                (message_key(first), first_off),
+                                (message_key(last), last_off),
+                            )
+                        });
+                    let (text, count) = visual_selection_text(
+                        &thread.messages,
+                        anchor,
+                        cursor,
+                        self.visual_linewise,
+                    );
+                    (text, count, flash)
+                }
+                None => (String::new(), 0, None),
+            }
+        };
+        self.clear_visual();
+        if text.trim().is_empty() {
+            self.show_toast("Nothing to copy in selection", true, cx);
+            return;
+        }
+        cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string(text));
+        if let Some((anchor, cursor)) = flash {
+            self.start_copy_flash(anchor, cursor);
+        }
+        self.show_toast(
+            format!("Copied {count} message{}", if count == 1 { "" } else { "s" }),
+            false,
+            cx,
+        );
     }
 
     pub(super) fn rendered_message_range(&self, thread: &Thread) -> (usize, usize) {
@@ -1848,6 +2464,7 @@ impl ZaloGpuiApp {
         };
         let key = message_key(&self.threads[idx].messages[next]);
         self.cursor_message_id = Some(key);
+        self.clamp_cursor_offset();
         let child = self.message_child_index(&self.threads[idx], next);
         let current = self.chat_scroll.offset();
         let viewport = self.chat_scroll.bounds();
@@ -2230,6 +2847,7 @@ impl ZaloGpuiApp {
         };
         let key = message_key(&self.threads[idx].messages[next]);
         self.cursor_message_id = Some(key);
+        self.clamp_cursor_offset();
         self.scroll_to_message_child(idx, next, window, cx);
     }
 
@@ -2337,6 +2955,7 @@ impl ZaloGpuiApp {
         };
         let key = message_key(&self.threads[idx].messages[target]);
         self.cursor_message_id = Some(key);
+        self.clamp_cursor_offset();
         self.chat_focus.focus(window, cx);
         cx.notify();
     }
@@ -2364,6 +2983,8 @@ impl ZaloGpuiApp {
         };
         let key = message_key(&self.threads[idx].messages[target]);
         self.cursor_message_id = Some(key);
+        self.cursor_char_offset = if to_end { usize::MAX } else { 0 };
+        self.clamp_cursor_offset();
         self.scroll_to_message_child(idx, target, window, cx);
     }
 
@@ -2417,17 +3038,29 @@ impl ZaloGpuiApp {
         let Some(idx) = self.selected_thread_index() else {
             return;
         };
-        let text = {
+        let (text, flash) = {
             let thread = &self.threads[idx];
-            self.cursor_message_index(thread)
+            match self
+                .cursor_message_index(thread)
                 .and_then(|ix| thread.messages.get(ix))
-                .map(|m| m.text.clone())
-                .unwrap_or_default()
+            {
+                Some(msg) => {
+                    let offset = clamp_char_offset(&msg.text, self.cursor_char_offset);
+                    (
+                        msg.text.clone(),
+                        Some(((message_key(msg), offset), (message_key(msg), offset))),
+                    )
+                }
+                None => (String::new(), None),
+            }
         };
         if text.trim().is_empty() {
             return;
         }
         cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string(text));
+        if let Some((anchor, cursor)) = flash {
+            self.start_copy_flash(anchor, cursor);
+        }
         self.show_toast("Message copied", false, cx);
     }
 
@@ -2887,6 +3520,7 @@ impl ZaloGpuiApp {
                 self.drafts = load_drafts(&self.user_uin);
                 self.pending_open_thread = None;
                 self.pending_startup_threads = None;
+                self.startup_settled = false;
                 self.publish_known_threads();
                 self.show_toast("Signed in", false, cx);
             }
@@ -2916,6 +3550,7 @@ impl ZaloGpuiApp {
             } => {
                 if self.account_event_current(&account, epoch) {
                     self.pending_startup_threads = None;
+                    self.startup_settled = true;
                     self.merge_thread_updates(threads, false, cx);
                 }
             }
@@ -2926,7 +3561,12 @@ impl ZaloGpuiApp {
             } => {
                 if self.account_event_current(&account, epoch) {
                     self.pending_startup_threads = None;
-                    self.merge_thread_updates(threads, true, cx);
+                    // Until the first authoritative list merge settles
+                    // startup, a live merge may beat the startup summaries:
+                    // threads look brand-new and replayed history would be
+                    // marked fresh wholesale (unread flash + banner flood).
+                    let detect_new = self.startup_settled;
+                    self.merge_thread_updates(threads, detect_new, cx);
                 }
             }
             GuiEvent::HistoryThreadsLoaded {
@@ -3224,6 +3864,7 @@ impl ZaloGpuiApp {
             }
             GuiEvent::SessionExpired(reason) => {
                 self.pending_startup_threads = None;
+                self.startup_settled = false;
                 self.is_logged_in = false;
                 self.sync_running = false;
                 self.phone_sync_running = false;
@@ -3246,6 +3887,7 @@ impl ZaloGpuiApp {
                 errors,
                 manual,
             } => {
+                self.startup_settled = true;
                 if self.threads.is_empty() {
                     self.apply_pending_startup_threads(cx);
                 }
@@ -3465,10 +4107,28 @@ impl ZaloGpuiApp {
         let mut notice: Option<(String, String, usize, bool)> = None;
         // (thread_id, message_key, name, preview, count, muted) per thread with fresh mail.
         let mut banners: Vec<(String, String, String, String, usize, bool)> = Vec::new();
+        // Diagnostic counters for the startup unread/banner flood (sync_debug.log).
+        let threads_before = self.threads.len();
+        let batch_len = updates.len();
+        let mut existing_fresh = 0usize;
+        let mut new_thread_fresh = 0usize;
+        let mut summary_skips = 0usize;
+        let mut banners_eligible = 0usize;
         for mut incoming in updates {
             incoming.messages.retain(|m| !message_is_blank(m));
             if let Some(idx) = self.threads.iter().position(|t| t.id == incoming.id) {
-                let (fresh, name, preview, muted, fresh_key) = if detect_new {
+                // Summary-only threads (startup, never opened) have no
+                // baseline to detect freshness against: guessing from the
+                // stale stored cursor re-marks phone-read history unread
+                // (flash + banner flood) until an authoritative merge
+                // prunes it. Skip guessing there; messages still merge in
+                // as history and authoritative merges set real badges.
+                let summary_only = self.threads[idx].messages.is_empty();
+                if detect_new && summary_only {
+                    summary_skips += 1;
+                }
+                let (fresh, name, preview, muted, fresh_key) =
+                    if detect_new && !summary_only {
                     let existing = &self.threads[idx];
                     let old_ids: HashSet<String> = existing
                         .messages
@@ -3486,20 +4146,26 @@ impl ZaloGpuiApp {
                         .max()
                         .unwrap_or(0)
                         .max(existing.presentation.last_message_ts);
-                    let seen = match &existing.unread.last_seen_id {
+                    let mut seen = match &existing.unread.last_seen_id {
                         Some(s) if !s.trim().is_empty() => s.clone(),
-                        _ if existing.messages.is_empty() => {
-                            existing.presentation.last_message_id.clone()
-                        }
-                        _ => String::new(),
+                        _ => existing.presentation.last_message_id.clone(),
                     };
-                    let was_empty = existing.messages.is_empty();
+                    // The incoming thread's server seen cursor (sync merges)
+                    // is authoritative over the stale local one.
+                    if let Some(point) = &incoming.unread.last_seen_id {
+                        if seen.is_empty()
+                            || crate::unread::compare_ids(point, &seen)
+                                == Some(std::cmp::Ordering::Greater)
+                        {
+                            seen = point.clone();
+                        }
+                    }
                     let fresh = fresh_unread_ids(
                         &incoming.messages,
                         &seen,
                         &old_ids,
                         old_max_ts,
-                        was_empty,
+                        false,
                     );
                     let latest_fresh = incoming
                         .messages
@@ -3526,6 +4192,7 @@ impl ZaloGpuiApp {
                         thread.unread.unread_ids.insert(id.clone());
                     }
                     thread.unread.fresh = true;
+                    existing_fresh += fresh.len();
                     banners.push((
                         thread_id,
                         fresh_key,
@@ -3541,7 +4208,24 @@ impl ZaloGpuiApp {
                     // Respect the incoming server seen cursor when present so
                     // an already-read thread isn't re-marked unread wholesale.
                     let seen = incoming.unread.last_seen_id.clone().unwrap_or_default();
-                    fresh_unread_ids(&incoming.messages, &seen, &HashSet::new(), 0, true)
+                    if seen.is_empty() {
+                        // No baseline and no server cursor: GPUI's thread list
+                        // fills in from many small live batches at startup, so
+                        // most "new" threads here are replayed history. Only
+                        // just-arrived messages (live socket frames) are fresh.
+                        let cutoff = crate::clock::normalize_ts_ms(
+                            crate::login::unix_now().saturating_sub(120),
+                        );
+                        let recent: Vec<ChatMessage> = incoming
+                            .messages
+                            .iter()
+                            .filter(|m| crate::clock::normalize_ts_ms(m.ts) >= cutoff)
+                            .cloned()
+                            .collect();
+                        fresh_unread_ids(&recent, &seen, &HashSet::new(), 0, true)
+                    } else {
+                        fresh_unread_ids(&incoming.messages, &seen, &HashSet::new(), 0, true)
+                    }
                 } else {
                     Vec::new()
                 };
@@ -3563,6 +4247,7 @@ impl ZaloGpuiApp {
                 let muted = self.thread_is_muted(&incoming);
                 self.threads.push(incoming);
                 if !fresh.is_empty() {
+                    new_thread_fresh += fresh.len();
                     banners.push((
                         incoming_thread_id,
                         fresh_key,
@@ -3611,6 +4296,7 @@ impl ZaloGpuiApp {
                             && self.selected_thread_id.as_deref() == Some(tid.as_str()))
                 })
                 .collect();
+            banners_eligible = eligible.len();
             for (tid, key, name, preview, count, _) in eligible.iter().take(3) {
                 let (title, body) = chat_notification_banner(name, preview, *count);
                 self.post_chat_notification(cx, tid, key, &title, &body);
@@ -3643,6 +4329,13 @@ impl ZaloGpuiApp {
             if let Some(idx) = pick {
                 self.pending_open_thread = Some(self.threads[idx].id.clone());
             }
+        }
+        if detect_new || existing_fresh > 0 || new_thread_fresh > 0 || threads_before == 0 {
+            let settled = self.startup_settled;
+            let after = self.threads.len();
+            crate::logger::log_sync(&format!(
+                "merge_diag detect={detect_new} settled={settled} before={threads_before} after={after} batch={batch_len} existing_fresh={existing_fresh} new_thread_fresh={new_thread_fresh} summary_skips={summary_skips} banners_eligible={banners_eligible}"
+            ));
         }
     }
 
@@ -3705,6 +4398,7 @@ impl ZaloGpuiApp {
             .filter(|c| matches!(c, '/' | ':' | '>'))
             .unwrap_or('>');
         self.palette_folder = PaletteFolder::None;
+        self.palette_save_preset = false;
         let text = "";
         self.palette_query = text.to_string();
         self.palette_selected = 0;
@@ -3846,6 +4540,7 @@ impl ZaloGpuiApp {
         let was_image = self.overlay == Overlay::Image;
         self.overlay = Overlay::None;
         self.palette_folder = PaletteFolder::None;
+        self.palette_save_preset = false;
         if was_image {
             self.image_view = None;
         }
@@ -3859,6 +4554,148 @@ impl ZaloGpuiApp {
         cx.notify();
     }
 
+    fn open_presets_folder(
+        &mut self,
+        save_mode: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.overlay != Overlay::Palette {
+            if self.overlay == Overlay::None {
+                self.prev_focus = window.focused(cx);
+            }
+            self.overlay = Overlay::Palette;
+        }
+        self.palette_prefix = '>';
+        self.palette_folder = PaletteFolder::Presets;
+        self.palette_save_preset = save_mode;
+        self.palette_query.clear();
+        self.palette_selected = 0;
+        self.palette_scroll.scroll_to_item(0);
+        self.palette_input.update(cx, |state, cx| {
+            state.set_value("", window, cx);
+            state.focus(window, cx);
+        });
+        cx.notify();
+    }
+
+    fn insert_composer_text(&mut self, text: &str, window: &mut Window, cx: &mut Context<Self>) {
+        let composer_focused = self
+            .composer_input
+            .read(cx)
+            .focus_handle(cx)
+            .is_focused(window);
+        let cursor = self.composer_input.read(cx).cursor();
+        let value = self.composer_input.read(cx).value().to_string();
+        let pos = if composer_focused {
+            cursor.min(value.len())
+        } else {
+            value.len()
+        };
+        let next = self.composer_input.update(cx, |state, cx| {
+            state.set_selected_range(pos..pos, cx);
+            state.replace(text.to_string(), window, cx);
+            state.value().to_string()
+        });
+        self.composer_text = next;
+        self.focus_composer_input(window, cx);
+        self.schedule_draft_save(cx);
+        cx.notify();
+    }
+
+    fn use_preset(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(preset) = self.settings.message_presets.get(index).cloned() else {
+            return;
+        };
+        let path = preset.path.trim().to_string();
+        if !path.is_empty() {
+            let file = std::path::PathBuf::from(&path);
+            if !file.exists() {
+                self.show_toast(format!("Preset file not found: {path}"), true, cx);
+                return;
+            }
+            if self.queue_attachment_paths(vec![file], cx) > 0 {
+                self.ensure_attachment_labels();
+            }
+        }
+        if !preset.text.is_empty() {
+            self.insert_composer_text(&preset.text, window, cx);
+        } else {
+            self.focus_composer_input(window, cx);
+        }
+        self.status_msg = format!("Preset: {}", preset.name);
+        cx.notify();
+    }
+
+    fn save_composer_preset(&mut self, name: &str, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        let name = name.trim();
+        if name.is_empty() {
+            self.show_toast("Enter a preset name", false, cx);
+            return false;
+        }
+        if self.pending_attachments.len() > 1 {
+            self.show_toast(
+                "Remove extra attachments before saving a preset",
+                true,
+                cx,
+            );
+            return false;
+        }
+        let path = self
+            .pending_attachments
+            .first()
+            .map(|p| p.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        let text = self.composer_text.trim().to_string();
+        if text.is_empty() && path.is_empty() {
+            self.show_toast(
+                "Composer is empty — nothing to save as a preset",
+                false,
+                cx,
+            );
+            return false;
+        }
+        let preset = MessagePreset {
+            name: name.to_string(),
+            text,
+            path,
+        };
+        let replaced = upsert_preset(&mut self.settings.message_presets, preset);
+        self.settings.save();
+        self.palette_save_preset = false;
+        self.palette_folder = PaletteFolder::Presets;
+        self.palette_query.clear();
+        self.palette_selected = 0;
+        self.palette_scroll.scroll_to_item(0);
+        self.palette_input.update(cx, |state, cx| {
+            state.set_value("", window, cx);
+            state.focus(window, cx);
+        });
+        self.status_msg = if replaced {
+            format!("Updated preset \"{name}\"")
+        } else {
+            format!("Saved preset \"{name}\"")
+        };
+        cx.notify();
+        true
+    }
+
+    fn delete_preset(&mut self, index: usize, cx: &mut Context<Self>) {
+        if index >= self.settings.message_presets.len() {
+            return;
+        }
+        let removed = self.settings.message_presets.remove(index);
+        self.settings.save();
+        let count = self.palette_items().len();
+        if count == 0 {
+            self.palette_selected = 0;
+        } else {
+            self.palette_selected = self.palette_selected.min(count - 1);
+        }
+        self.status_msg = format!("Deleted preset \"{}\"", removed.name);
+        cx.notify();
+    }
+
     fn focus_composer_input(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if !self.is_logged_in {
             return;
@@ -3868,6 +4705,7 @@ impl ZaloGpuiApp {
         }
         self.composer_vim.set_insert();
         self.pending_double_esc = false;
+        self.clear_visual();
         self.composer_input
             .update(cx, |state, cx| state.focus(window, cx));
         cx.notify();
@@ -3900,6 +4738,11 @@ impl ZaloGpuiApp {
                 .is_focused(window)
         {
             return Mode::Search;
+        }
+        if let Some(idx) = self.selected_thread_index() {
+            if self.visual_active_range(&self.threads[idx]).is_some() {
+                return Mode::Visual;
+            }
         }
         Mode::Normal
     }
@@ -4141,6 +4984,7 @@ impl ZaloGpuiApp {
     }
 
     fn set_reply_target(&mut self, msg: ChatMessage, window: &mut Window, cx: &mut Context<Self>) {
+        self.clear_visual();
         self.reply_target = Some(msg);
         self.pending_double_esc = false;
         self.composer_vim.set_insert();
@@ -4340,6 +5184,47 @@ impl ZaloGpuiApp {
         let query = raw;
         let mut items: Vec<(i32, PaletteItem)> = Vec::new();
 
+        if self.palette_folder == PaletteFolder::Presets && !commands_only {
+            if self.palette_save_preset {
+                return Vec::new();
+            }
+            for (index, preset) in self.settings.message_presets.iter().enumerate() {
+                let Some(score) = preset_search_score(preset, query) else {
+                    continue;
+                };
+                items.push((
+                    if query.is_empty() { 1200 } else { score },
+                    PaletteItem {
+                        title: preset.name.clone(),
+                        hint: preset.hint(),
+                        action: PaletteAction::UsePreset(index),
+                        avatar_url: None,
+                        avatar_label: String::new(),
+                        avatar_key: String::new(),
+                        unread: None,
+                    },
+                ));
+            }
+            if query.is_empty()
+                || palette_match_score("save composer as preset", query).is_some()
+            {
+                items.push((
+                    500,
+                    PaletteItem {
+                        title: "＋ Save composer as preset…".to_string(),
+                        hint: "ctrl-s".to_string(),
+                        action: PaletteAction::SavePresetPrompt,
+                        avatar_url: None,
+                        avatar_label: String::new(),
+                        avatar_key: String::new(),
+                        unread: None,
+                    },
+                ));
+            }
+            items.sort_by_key(|a| std::cmp::Reverse(a.0));
+            return items.into_iter().map(|(_, item)| item).take(60).collect();
+        }
+
         if self.palette_folder == PaletteFolder::Messages && !commands_only {
             if query.is_empty() {
                 return Vec::new();
@@ -4354,7 +5239,7 @@ impl ZaloGpuiApp {
             let indices = match self.palette_folder {
                 PaletteFolder::Pinned => self.pinned_thread_indices(),
                 PaletteFolder::Later => self.later_thread_indices(),
-                PaletteFolder::None | PaletteFolder::Messages => Vec::new(),
+                PaletteFolder::None | PaletteFolder::Messages | PaletteFolder::Presets => Vec::new(),
             };
             let numbered = self.palette_folder == PaletteFolder::Pinned;
             for (pos, idx) in indices.into_iter().enumerate() {
@@ -4454,6 +5339,11 @@ impl ZaloGpuiApp {
                 "▸ messages",
                 "search message text".to_string(),
             ),
+            (
+                PaletteAction::OpenPresetsFolder,
+                "▸ presets",
+                format!("{} saved", self.settings.message_presets.len()),
+            ),
         ];
         for (action, title, hint) in folders {
             let score = if query.is_empty() {
@@ -4487,6 +5377,16 @@ impl ZaloGpuiApp {
                 PaletteCommand::AttachFile,
                 "Attach files".to_string(),
                 "⇧⌘A",
+            ),
+            (
+                PaletteCommand::InsertPreset,
+                "Insert preset message".to_string(),
+                "P",
+            ),
+            (
+                PaletteCommand::SaveComposerPreset,
+                "Save composer as preset".to_string(),
+                "ctrl-s",
             ),
             (
                 PaletteCommand::MarkUnread,
@@ -4597,14 +5497,29 @@ impl ZaloGpuiApp {
     ) {
         if let PaletteAction::OpenPinnedFolder
         | PaletteAction::OpenLaterFolder
-        | PaletteAction::OpenMessagesFolder = action
+        | PaletteAction::OpenMessagesFolder
+        | PaletteAction::OpenPresetsFolder = action
         {
             self.palette_folder = match action {
                 PaletteAction::OpenPinnedFolder => PaletteFolder::Pinned,
                 PaletteAction::OpenLaterFolder => PaletteFolder::Later,
+                PaletteAction::OpenPresetsFolder => PaletteFolder::Presets,
                 _ => PaletteFolder::Messages,
             };
+            self.palette_save_preset = false;
             self.palette_prefix = '>';
+            self.palette_query.clear();
+            self.palette_selected = 0;
+            self.palette_scroll.scroll_to_item(0);
+            self.palette_input.update(cx, |state, cx| {
+                state.set_value("", window, cx);
+                state.focus(window, cx);
+            });
+            cx.notify();
+            return;
+        }
+        if let PaletteAction::SavePresetPrompt = action {
+            self.palette_save_preset = true;
             self.palette_query.clear();
             self.palette_selected = 0;
             self.palette_scroll.scroll_to_item(0);
@@ -4621,6 +5536,7 @@ impl ZaloGpuiApp {
 
     fn leave_palette_folder(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.palette_folder = PaletteFolder::None;
+        self.palette_save_preset = false;
         self.palette_prefix = '>';
         self.palette_query.clear();
         self.palette_selected = 0;
@@ -4641,7 +5557,10 @@ impl ZaloGpuiApp {
         match action {
             PaletteAction::OpenPinnedFolder
             | PaletteAction::OpenLaterFolder
-            | PaletteAction::OpenMessagesFolder => {}
+            | PaletteAction::OpenMessagesFolder
+            | PaletteAction::OpenPresetsFolder
+            | PaletteAction::SavePresetPrompt => {}
+            PaletteAction::UsePreset(index) => self.use_preset(index, window, cx),
             PaletteAction::Thread(id) => {
                 self.record_jump();
                 self.select_thread_by_id(&id, window, cx, FocusTarget::Chat, false)
@@ -4675,6 +5594,12 @@ impl ZaloGpuiApp {
                 PaletteCommand::DeferThread => self.defer_selected_thread(window, cx),
                 PaletteCommand::HandleDone => self.handle_selected_thread(window, cx),
                 PaletteCommand::AttachFile => self.pick_attachments(cx),
+                PaletteCommand::InsertPreset => {
+                    self.open_presets_folder(false, window, cx);
+                }
+                PaletteCommand::SaveComposerPreset => {
+                    self.open_presets_folder(true, window, cx);
+                }
                 PaletteCommand::ExportCookie => self.export_cookie(cx),
             },
         }
@@ -4782,10 +5707,34 @@ impl ZaloGpuiApp {
             Overlay::Palette => {
                 let handled = match key {
                     "escape" => {
-                        if self.palette_folder != PaletteFolder::None {
+                        if self.palette_save_preset {
+                            self.palette_save_preset = false;
+                            self.palette_query.clear();
+                            self.palette_selected = 0;
+                            self.palette_input.update(cx, |state, cx| {
+                                state.set_value("", window, cx);
+                                state.focus(window, cx);
+                            });
+                            cx.notify();
+                        } else if self.palette_folder != PaletteFolder::None {
                             self.leave_palette_folder(window, cx);
                         } else {
                             self.close_overlay(window, cx);
+                        }
+                        true
+                    }
+                    key if mods.control
+                        && key == "d"
+                        && self.palette_folder == PaletteFolder::Presets
+                        && !self.palette_save_preset =>
+                    {
+                        let items = self.palette_items();
+                        if let Some(PaletteAction::UsePreset(index)) =
+                            items.get(self.palette_selected).map(|item| item.action.clone())
+                        {
+                            self.delete_preset(index, cx);
+                        } else {
+                            self.show_toast("Select a preset to delete", false, cx);
                         }
                         true
                     }
@@ -4821,9 +5770,14 @@ impl ZaloGpuiApp {
                         true
                     }
                     "enter" => {
-                        let items = self.palette_items();
-                        if let Some(item) = items.get(self.palette_selected).cloned() {
-                            self.activate_palette_action(item.action, window, cx);
+                        if self.palette_save_preset {
+                            let name = self.palette_query.clone();
+                            let _ = self.save_composer_preset(&name, window, cx);
+                        } else {
+                            let items = self.palette_items();
+                            if let Some(item) = items.get(self.palette_selected).cloned() {
+                                self.activate_palette_action(item.action, window, cx);
+                            }
                         }
                         true
                     }
@@ -4978,6 +5932,17 @@ impl ZaloGpuiApp {
         }
 
         if mods.control {
+            let composer_insert = composer_focused && self.composer_vim.mode() == vim::VimMode::Insert;
+            if key == "p" && !composer_insert {
+                self.open_presets_folder(false, window, cx);
+                cx.stop_propagation();
+                return;
+            }
+            if key == "s" && composer_focused && !shifted {
+                self.open_presets_folder(true, window, cx);
+                cx.stop_propagation();
+                return;
+            }
             if composer_focused && self.composer_vim.mode() != vim::VimMode::Insert {
                 if key == "r" {
                     window.dispatch_action(Box::new(gpui_kit::component::input::Redo), cx);
@@ -4989,6 +5954,9 @@ impl ZaloGpuiApp {
                 if key == "d" || key == "u" {
                     let direction = if key == "d" { 1 } else { -1 };
                     self.scroll_messages_page(direction, window, cx);
+                    if self.visual_anchor.is_some() {
+                        self.clamp_cursor_offset();
+                    }
                     cx.stop_propagation();
                 } else if key == "o" {
                     self.jump_history(true, window, cx);
@@ -5096,7 +6064,11 @@ impl ZaloGpuiApp {
         if key == "escape" {
             self.pending_g = false;
             self.pending_space = false;
-            if self.reply_target.is_some() {
+            if self.visual_anchor.is_some() {
+                self.clear_visual();
+                cx.notify();
+                cx.stop_propagation();
+            } else if self.reply_target.is_some() {
                 self.clear_reply_target(cx);
                 cx.stop_propagation();
             } else if self.has_active_search() {
@@ -5136,6 +6108,59 @@ impl ZaloGpuiApp {
         if chat_focused || self.selected_thread_id.is_some() {
             let was_g = self.pending_g;
             self.pending_g = false;
+            if self.visual_anchor.is_some() {
+                let is_dollar = (key == "4" && shifted) || typed == Some("$");
+                match key {
+                    "j" | "down" => self.move_visual_message(1, window, cx),
+                    "k" | "up" if !shifted => self.move_visual_message(-1, window, cx),
+                    "h" | "left" if !shifted => self.move_cursor_chars(-1, window, cx),
+                    "l" | "right" if !shifted => self.move_cursor_chars(1, window, cx),
+                    "0" => self.cursor_char_offset = 0,
+                    _ if is_dollar => self.cursor_char_offset = usize::MAX,
+                    "g" if !shifted => {
+                        if was_g {
+                            self.jump_message_cursor(false, window, cx);
+                            self.cursor_char_offset = 0;
+                        } else {
+                            self.pending_g = true;
+                        }
+                    }
+                    "g" if shifted => {
+                        self.jump_message_cursor(true, window, cx);
+                        self.cursor_char_offset = usize::MAX;
+                    }
+                    "h" if shifted => {
+                        self.jump_viewport_message(-1, window, cx);
+                        self.clamp_cursor_offset();
+                    }
+                    "m" if shifted => {
+                        self.jump_viewport_message(0, window, cx);
+                        self.clamp_cursor_offset();
+                    }
+                    "l" if shifted => {
+                        self.jump_viewport_message(1, window, cx);
+                        self.clamp_cursor_offset();
+                    }
+                    "w" if !shifted => self.move_cursor_word('w', false, window, cx),
+                    "w" if shifted => self.move_cursor_word('w', true, window, cx),
+                    "b" if !shifted => self.move_cursor_word('b', false, window, cx),
+                    "b" if shifted => self.move_cursor_word('b', true, window, cx),
+                    "e" if !shifted => self.move_cursor_word('e', false, window, cx),
+                    "e" if shifted => self.move_cursor_word('e', true, window, cx),
+                    "o" if !shifted => self.swap_visual_ends(window, cx),
+                    "v" if shifted => self.toggle_visual(window, cx, true),
+                    "v" => self.toggle_visual(window, cx, false),
+                    "y" => self.copy_visual_selection(cx),
+                    "n" if !self.message_search_matches.is_empty() => {
+                        let direction = if shifted { -1 } else { 1 };
+                        self.advance_message_search(direction, cx);
+                        self.clamp_cursor_offset();
+                    }
+                    _ => {}
+                }
+                cx.stop_propagation();
+                return;
+            }
             match key {
                 "j" | "down" => {
                     self.move_message_cursor(1, window, cx);
@@ -5147,6 +6172,50 @@ impl ZaloGpuiApp {
                 }
                 "k" | "up" => {
                     self.move_message_cursor(-1, window, cx);
+                    cx.stop_propagation();
+                }
+                // Char cursor: `h`/`l` place where a later `v` anchors.
+                "h" | "left" if !shifted => {
+                    self.move_cursor_chars(-1, window, cx);
+                    cx.stop_propagation();
+                }
+                "l" | "right" if !shifted => {
+                    self.move_cursor_chars(1, window, cx);
+                    cx.stop_propagation();
+                }
+                "0" => {
+                    self.cursor_char_offset = 0;
+                    cx.notify();
+                    cx.stop_propagation();
+                }
+                "$" | "4" if shifted || typed == Some("$") => {
+                    self.cursor_char_offset = usize::MAX;
+                    self.clamp_cursor_offset();
+                    cx.notify();
+                    cx.stop_propagation();
+                }
+                "w" if !shifted => {
+                    self.move_cursor_word('w', false, window, cx);
+                    cx.stop_propagation();
+                }
+                "w" if shifted => {
+                    self.move_cursor_word('w', true, window, cx);
+                    cx.stop_propagation();
+                }
+                "b" if !shifted => {
+                    self.move_cursor_word('b', false, window, cx);
+                    cx.stop_propagation();
+                }
+                "b" if shifted => {
+                    self.move_cursor_word('b', true, window, cx);
+                    cx.stop_propagation();
+                }
+                "e" if !shifted => {
+                    self.move_cursor_word('e', false, window, cx);
+                    cx.stop_propagation();
+                }
+                "e" if shifted => {
+                    self.move_cursor_word('e', true, window, cx);
                     cx.stop_propagation();
                 }
                 "," | "comma" => {
@@ -5187,6 +6256,14 @@ impl ZaloGpuiApp {
                     self.reply_to_cursor(window, cx);
                     cx.stop_propagation();
                 }
+                "v" if shifted => {
+                    self.toggle_visual(window, cx, true);
+                    cx.stop_propagation();
+                }
+                "v" => {
+                    self.toggle_visual(window, cx, false);
+                    cx.stop_propagation();
+                }
                 "y" => {
                     self.copy_cursor(cx);
                     cx.stop_propagation();
@@ -5222,6 +6299,10 @@ impl ZaloGpuiApp {
                 }
                 "u" => {
                     self.mark_selected_unread(cx);
+                    cx.stop_propagation();
+                }
+                "p" if shifted => {
+                    self.open_presets_folder(false, window, cx);
                     cx.stop_propagation();
                 }
                 "p" => {

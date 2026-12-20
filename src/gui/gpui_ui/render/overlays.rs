@@ -32,11 +32,16 @@ impl ZaloGpuiApp {
         let theme = cx.theme();
         let mono = theme.mono_font_family.clone();
         let items = self.palette_items();
-        let folder_label = match self.palette_folder {
-            PaletteFolder::Pinned => "pin",
-            PaletteFolder::Later => "later",
-            PaletteFolder::Messages => "messages",
-            PaletteFolder::None => "",
+        let folder_label = if self.palette_save_preset {
+            "save preset"
+        } else {
+            match self.palette_folder {
+                PaletteFolder::Pinned => "pin",
+                PaletteFolder::Later => "later",
+                PaletteFolder::Messages => "messages",
+                PaletteFolder::Presets => "presets",
+                PaletteFolder::None => "",
+            }
         };
         let mut list = v_flex()
             .id("palette-list")
@@ -53,7 +58,11 @@ impl ZaloGpuiApp {
                     .font_family(mono.clone())
                     .text_size(fs(12.))
                     .text_color(theme.muted_foreground)
-                    .child("No results"),
+                    .child(if self.palette_save_preset {
+                        "Type a name, then enter to save · esc cancel"
+                    } else {
+                        "No results"
+                    }),
             );
         } else {
             for (index, item) in items.iter().enumerate() {
@@ -194,6 +203,18 @@ impl ZaloGpuiApp {
                     .when(
                         self.palette_folder == PaletteFolder::None && self.palette_prefix == '>',
                         |this| this.child(self.chip(theme, "/ commands  : commands")),
+                    )
+                    .when(self.palette_save_preset, |this| {
+                        this.child(self.chip(theme, "enter save"))
+                            .child(self.chip(theme, "esc cancel"))
+                    })
+                    .when(
+                        !self.palette_save_preset
+                            && self.palette_folder == PaletteFolder::Presets,
+                        |this| {
+                            this.child(self.chip(theme, "ctrl d delete"))
+                                .child(self.chip(theme, "enter use"))
+                        },
                     )
                     .child(self.chip(theme, "ctrl n/p move"))
                     .child(self.chip(theme, "enter open"))
@@ -820,6 +841,7 @@ impl ZaloGpuiApp {
                     .child(row("Write message", "i"))
                     .child(row("Reply to selected line", "r"))
                     .child(row("Copy selected line", "y"))
+                    .child(row("Visual select messages (motions extend, y copies)", "v"))
                     .child(row("React prompt (↵ toggles 👍)", "R  gr"))
                     .child(row("Move in reaction panel", "h j k l"))
                     .child(row(
@@ -827,6 +849,7 @@ impl ZaloGpuiApp {
                         "↵  esc",
                     ))
                     .child(row("Pin / unpin", "p"))
+                    .child(row("Open preset messages", "P  ctrl-p"))
                     .child(row("Mute / unmute", "m"))
                     .child(group_title("COMPOSE"))
                     .child(row("Send", "↵"))
@@ -835,6 +858,7 @@ impl ZaloGpuiApp {
                     .child(row("Finish / cancel reply", "Esc"))
                     .child(row("Attach files", "⇧⌘A"))
                     .child(row("Paste image / files", "⌘V"))
+                    .child(row("Save composer as preset", "ctrl-s"))
                     .child(row("Reply to latest message", "⇧⌘R"))
                     .child(group_title("INTERFACE"))
                     .child(row("Toggle info panel", "⌘I"))

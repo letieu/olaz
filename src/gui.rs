@@ -565,6 +565,9 @@ pub(crate) struct AppSettings {
     /// Conversations saved locally for later (not Zalo unread, not in the inbox queue).
     #[serde(default)]
     later_threads: Vec<String>,
+    /// Saved composer presets (text, file or image) for quick reuse.
+    #[serde(default)]
+    pub(crate) message_presets: Vec<crate::gui::gpui_ui::MessagePreset>,
     muted_threads: HashMap<String, i64>,
     hidden_threads: HashSet<String>,
     /// Nhãn phân loại thread (WaveA3 gán tay chuột phải). Sibling đang dùng nhưng thiếu khai báo.
@@ -665,6 +668,7 @@ impl Default for AppSettings {
             enable_sticker_keyword_search: true,
             pinned_threads: Vec::new(),
             later_threads: Vec::new(),
+            message_presets: Vec::new(),
             muted_threads: HashMap::new(),
             hidden_threads: HashSet::new(),
             thread_labels: HashMap::new(),

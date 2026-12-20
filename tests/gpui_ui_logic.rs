@@ -1,13 +1,14 @@
 use olaz::chat::{ChatMessage, CLEAR_REACTION_CODE};
 use olaz::gui::gpui_ui::{
-    chat_notification_banner, emoji_completions, emoji_token_prefix, fresh_unread_ids,
-    highlight_ranges, message_has_user_reaction, message_is_blank, message_text_matches,
-    message_user_reaction, nearest_visible_message, palette_match_score,
-    phone_sync_progress_label, reaction_emoji_for_key,
+    chat_notification_banner, copy_flash_strength, emoji_completions, emoji_token_prefix,
+    fresh_unread_ids, highlight_ranges, message_has_user_reaction, message_is_blank,
+    message_text_matches, message_user_reaction, nearest_visible_message, palette_match_score,
+    char_range_to_bytes, clamp_char_offset, phone_sync_progress_label, reaction_emoji_for_key,
     reaction_code_for_prompt_key, reaction_prompt_default_index, reaction_toggle_code,
-    set_later_thread,
-    smooth_caret_spring, step_index,
-    thread_display_name, tree_section_index, REACTION_CHOICES,
+    set_later_thread, smooth_caret_spring, step_index, thread_display_name, tree_section_index,
+    step_char_cursor, visual_message_char_range, visual_order, visual_range, word_step,
+    visual_selection_text,
+    REACTION_CHOICES,
 };
 use olaz::reactions::ReactionSummary;
 
@@ -553,4 +554,243 @@ fn notification_banner_compacts_and_counts() {
     assert!(body.starts_with("2 new messages: "));
     assert!(body.ends_with('…'));
     assert!(body.chars().count() <= 140);
+}
+
+#[test]
+fn visual_selection_copies_inclusive_range_in_order() {
+    assert_eq!(visual_range(2, 5), (2, 5));
+    assert_eq!(visual_range(5, 2), (2, 5));
+    assert_eq!(visual_range(3, 3), (3, 3));
+    let msg = |id: &str, text: &str| ChatMessage {
+        id: id.to_string(),
+        text: text.to_string(),
+        ..Default::default()
+    };
+    let msgs = vec![
+        msg("1", "one"),
+        msg("2", "  "),
+        msg("sys_3", "system notice"),
+        msg("4", "four\n"),
+        msg("5", "five"),
+    ];
+    // Whole-message selection (linewise, or offsets clamped to the edges).
+    assert_eq!(
+        visual_selection_text(&msgs, (0, 0), (4, usize::MAX), true),
+        ("one\n\nfour\n\nfive".to_string(), 3)
+    );
+    assert_eq!(
+        visual_selection_text(&msgs, (0, 0), (4, usize::MAX), false),
+        ("one\n\nfour\n\nfive".to_string(), 3)
+    );
+    assert_eq!(
+        visual_selection_text(&msgs, (4, 0), (4, usize::MAX), false),
+        ("five".to_string(), 1)
+    );
+    assert_eq!(
+        visual_selection_text(&msgs, (0, 0), (99, 0), false),
+        (String::new(), 0)
+    );
+}
+
+#[test]
+fn visual_selection_cuts_partial_messages_like_a_buffer() {
+    let msg = |id: &str, text: &str| ChatMessage {
+        id: id.to_string(),
+        text: text.to_string(),
+        ..Default::default()
+    };
+    let msgs = vec![msg("1", "one"), msg("2", "two"), msg("3", "three")];
+    // Tail of "one" + head of "two", either direction.
+    assert_eq!(
+        visual_selection_text(&msgs, (0, 2), (1, 1), false),
+        ("e\ntw".to_string(), 2)
+    );
+    assert_eq!(
+        visual_selection_text(&msgs, (1, 1), (0, 2), false),
+        ("e\ntw".to_string(), 2)
+    );
+    // Inside one message only.
+    assert_eq!(
+        visual_selection_text(&msgs, (2, 1), (2, 3), false),
+        ("hre".to_string(), 1)
+    );
+    // Middle messages come along whole; partial join is a single newline.
+    assert_eq!(
+        visual_selection_text(&msgs, (0, 1), (2, 0), false),
+        ("ne\ntwo\nt".to_string(), 3)
+    );
+    assert_eq!(visual_order((1, 1), (0, 2)), ((0, 2), (1, 1)));
+    assert_eq!(visual_order((0, 2), (0, 1)), ((0, 1), (0, 2)));
+    assert_eq!(
+        visual_message_char_range((2, 3), (0, 1), false, 1),
+        Some((0, usize::MAX))
+    );
+    assert_eq!(
+        visual_message_char_range((2, 3), (0, 1), false, 0),
+        Some((1, usize::MAX))
+    );
+    assert_eq!(
+        visual_message_char_range((2, 3), (0, 1), false, 2),
+        Some((0, 3))
+    );
+    assert_eq!(visual_message_char_range((2, 3), (0, 1), false, 3), None);
+    assert_eq!(
+        visual_message_char_range((2, 3), (0, 1), true, 2),
+        Some((0, usize::MAX))
+    );
+    assert_eq!(clamp_char_offset("", 5), 0);
+    assert_eq!(clamp_char_offset("hé", 99), 1);
+    assert_eq!(char_range_to_bytes("héllo", 1, 2), Some(1..4));
+    assert_eq!(char_range_to_bytes("héllo", 0, 99), Some(0..6));
+    assert_eq!(char_range_to_bytes("", 0, 0), None);
+}
+
+#[test]
+fn char_cursor_steps_and_wraps_across_messages() {
+    let msg = |id: &str, text: &str| ChatMessage {
+        id: id.to_string(),
+        text: text.to_string(),
+        ..Default::default()
+    };
+    let msgs = vec![
+        msg("1", "ab"),
+        msg("sys_2", "notice"),
+        msg("3", ""),
+        msg("4", "cd"),
+    ];
+    assert_eq!(step_char_cursor(&msgs, 0, 0, 1), (0, 1));
+    // Wraps past the system notice onto the empty message, then onward.
+    assert_eq!(step_char_cursor(&msgs, 0, 1, 1), (2, 0));
+    assert_eq!(step_char_cursor(&msgs, 2, 0, 1), (3, 0));
+    assert_eq!(step_char_cursor(&msgs, 3, 1, 1), (3, 1));
+    // Backwards wraps to the previous message's last char.
+    assert_eq!(step_char_cursor(&msgs, 3, 0, -1), (2, 0));
+    assert_eq!(step_char_cursor(&msgs, 2, 0, -1), (0, 1));
+    assert_eq!(step_char_cursor(&msgs, 0, 0, -1), (0, 0));
+    // Out-of-range offsets clamp before stepping.
+    assert_eq!(step_char_cursor(&msgs, 3, 99, -1), (3, 0));
+    assert_eq!(step_char_cursor(&msgs, 9, 0, 1), (9, 0));
+}
+
+#[test]
+fn word_motions_cross_messages_and_skip_system() {
+    let msg = |id: &str, text: &str| ChatMessage {
+        id: id.to_string(),
+        text: text.to_string(),
+        ..Default::default()
+    };
+    let msgs = vec![
+        msg("1", "hello world"),
+        msg("sys_2", "notice"),
+        msg("3", "foo  bar!"),
+        msg("4", ""),
+        msg("5", "baz_qux end"),
+    ];
+    // w: next word start (punctuation is its own word; boundaries are space).
+    assert_eq!(word_step(&msgs, (0, 0), 'w', false), (0, 6));
+    assert_eq!(word_step(&msgs, (0, 6), 'w', false), (2, 0));
+    assert_eq!(word_step(&msgs, (2, 0), 'w', false), (2, 5));
+    assert_eq!(word_step(&msgs, (2, 5), 'w', false), (2, 8));
+    assert_eq!(word_step(&msgs, (2, 8), 'w', false), (4, 0));
+    assert_eq!(word_step(&msgs, (4, 0), 'w', false), (4, 8));
+    assert_eq!(word_step(&msgs, (4, 8), 'w', false), (4, 10));
+    assert_eq!(word_step(&msgs, (4, 10), 'w', false), (4, 10));
+    // b: previous word start.
+    assert_eq!(word_step(&msgs, (0, 6), 'b', false), (0, 0));
+    assert_eq!(word_step(&msgs, (2, 0), 'b', false), (0, 6));
+    assert_eq!(word_step(&msgs, (2, 5), 'b', false), (2, 0));
+    assert_eq!(word_step(&msgs, (2, 8), 'b', false), (2, 5));
+    assert_eq!(word_step(&msgs, (4, 0), 'b', false), (2, 8));
+    assert_eq!(word_step(&msgs, (4, 8), 'b', false), (4, 0));
+    assert_eq!(word_step(&msgs, (0, 0), 'b', false), (0, 0));
+    // e: next word end.
+    assert_eq!(word_step(&msgs, (0, 0), 'e', false), (0, 4));
+    assert_eq!(word_step(&msgs, (0, 4), 'e', false), (0, 10));
+    assert_eq!(word_step(&msgs, (0, 10), 'e', false), (2, 2));
+    assert_eq!(word_step(&msgs, (2, 2), 'e', false), (2, 7));
+    assert_eq!(word_step(&msgs, (2, 7), 'e', false), (2, 8));
+    assert_eq!(word_step(&msgs, (2, 8), 'e', false), (4, 6));
+    assert_eq!(word_step(&msgs, (4, 6), 'e', false), (4, 10));
+    // W/B/E: whitespace-delimited words.
+    assert_eq!(word_step(&msgs, (2, 5), 'w', true), (4, 0));
+    assert_eq!(word_step(&msgs, (2, 2), 'e', true), (2, 8));
+    assert_eq!(word_step(&msgs, (4, 0), 'b', true), (2, 5));
+    assert_eq!(word_step(&msgs, (9, 0), 'w', false), (4, 10));
+}
+
+#[test]
+fn copy_flash_fades_smoothly_from_full_to_gone() {
+    assert_eq!(copy_flash_strength(0, 24), 0.0);
+    assert_eq!(copy_flash_strength(10, 0), 0.0);
+    assert_eq!(copy_flash_strength(24, 24), 1.0);
+    assert_eq!(copy_flash_strength(99, 24), 1.0);
+    assert!((copy_flash_strength(12, 24) - 0.5).abs() < 1e-6);
+    assert!(copy_flash_strength(6, 24) < copy_flash_strength(12, 24));
+    assert!(copy_flash_strength(18, 24) > copy_flash_strength(12, 24));
+}
+
+#[test]
+fn preset_upsert_replaces_same_name_case_insensitively() {
+    use olaz::gui::gpui_ui::{upsert_preset, MessagePreset};
+    let mut presets = Vec::new();
+    assert!(!upsert_preset(
+        &mut presets,
+        MessagePreset {
+            name: "Greeting".into(),
+            text: "hi".into(),
+            path: String::new(),
+        }
+    ));
+    assert!(upsert_preset(
+        &mut presets,
+        MessagePreset {
+            name: "greeting".into(),
+            text: "hello".into(),
+            path: String::new(),
+        }
+    ));
+    assert_eq!(presets.len(), 1);
+    assert_eq!(presets[0].text, "hello");
+}
+
+#[test]
+fn preset_kind_and_hint_cover_text_file_and_image() {
+    use olaz::gui::gpui_ui::MessagePreset;
+    let text = MessagePreset {
+        name: "Hi".into(),
+        text: "hello there".into(),
+        path: String::new(),
+    };
+    assert_eq!(text.kind(), "text");
+    assert!(text.hint().starts_with("text · hello"));
+
+    let file = MessagePreset {
+        name: "Doc".into(),
+        text: String::new(),
+        path: "/tmp/report.pdf".into(),
+    };
+    assert_eq!(file.kind(), "file");
+    assert!(file.hint().contains("report.pdf"));
+
+    let image = MessagePreset {
+        name: "Pic".into(),
+        text: "caption".into(),
+        path: "/tmp/photo.png".into(),
+    };
+    assert_eq!(image.kind(), "image");
+    assert!(image.hint().contains("photo.png + caption"));
+}
+
+#[test]
+fn preset_search_matches_name_text_and_path() {
+    use olaz::gui::gpui_ui::{preset_search_score, MessagePreset};
+    let preset = MessagePreset {
+        name: "Invoice".into(),
+        text: "please find attached".into(),
+        path: "/tmp/invoice.pdf".into(),
+    };
+    assert!(preset_search_score(&preset, "inv").is_some());
+    assert!(preset_search_score(&preset, "attached").is_some());
+    assert!(preset_search_score(&preset, "invoice.pdf").is_some());
+    assert!(preset_search_score(&preset, "zzz").is_none());
 }

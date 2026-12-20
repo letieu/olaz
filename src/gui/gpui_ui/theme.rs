@@ -215,6 +215,16 @@ pub(super) fn chip_bg(theme: &Theme) -> Hsla {
     }
 }
 
+pub(super) fn blend_over(base: Hsla, over: Hsla) -> Hsla {
+    let a = over.a;
+    hsla(
+        base.h + (over.h - base.h) * a,
+        base.s + (over.s - base.s) * a,
+        base.l + (over.l - base.l) * a,
+        a + base.a * (1.0 - a),
+    )
+}
+
 pub(super) fn palette_sel_bg(theme: &Theme) -> Hsla {
     if theme.is_dark() {
         rgb(0x3a404c).into()

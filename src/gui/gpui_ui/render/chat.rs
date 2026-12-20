@@ -10,10 +10,13 @@ use gpui_kit::{
     FontWeight, HighlightStyle, IntoElement, ObjectFit, StyledText, Window,
 };
 
-use super::super::theme::{attachment_color, bright_fg, chip_bg, fs, sender_color, strong_border};
+use super::super::theme::{
+    attachment_color, blend_over, bright_fg, chip_bg, fs, sender_color, strong_border,
+};
 use super::super::{
-    emoji_completions, emoji_token_prefix, highlight_ranges, message_key, message_user_reaction,
-    thread_display_name, Mode, ZaloGpuiApp, REACTION_CHOICES,
+    char_range_to_bytes, copy_flash_strength, emoji_completions, emoji_token_prefix,
+    highlight_ranges, message_key, message_user_reaction, thread_display_name,
+    visual_message_char_range, Mode, ZaloGpuiApp, COPY_FLASH_FRAMES, REACTION_CHOICES,
 };
 use super::photo_request;
 use crate::chat::{ChatMessage, Thread};
@@ -104,6 +107,13 @@ fn delivery_label(msg: &ChatMessage) -> &'static str {
     }
 }
 
+struct RowVisual {
+    in_range: bool,
+    bytes: Option<std::ops::Range<usize>>,
+    cursor_char: bool,
+    flash: f32,
+}
+
 impl ZaloGpuiApp {
     pub(super) fn render_chat(&self, window: &Window, cx: &mut Context<Self>) -> AnyElement {
         let theme = cx.theme().clone();
@@ -155,6 +165,9 @@ impl ZaloGpuiApp {
         let is_group = thread.is_group;
         let have = thread.messages.len();
         let cursor_index = self.cursor_message_index(thread);
+        let visual_range = self.visual_active_range(thread);
+        let flash_range = self.copy_flash_range(thread);
+        let flash_strength = copy_flash_strength(self.copy_flash_frames, COPY_FLASH_FRAMES);
         let mut list = v_flex()
             .id("messages")
             .flex_1()
@@ -282,7 +295,60 @@ impl ZaloGpuiApp {
                 );
             } else {
                 let cursor = cursor_index == Some(absolute);
-                list = list.child(self.render_message_row(thread, msg, cursor, cx));
+                let char_range = visual_range.and_then(|(anchor, cursor)| {
+                    visual_message_char_range(anchor, cursor, self.visual_linewise, absolute)
+                });
+                // The yank flash owns the highlight while it runs (visual is
+                // already cleared by then): only the copied span pulses.
+                let flash_char_range = flash_range.and_then(|(anchor, cursor)| {
+                    visual_message_char_range(anchor, cursor, false, absolute)
+                });
+                let flash = if flash_char_range.is_some() {
+                    flash_strength
+                } else {
+                    0.0
+                };
+                // In NORMAL the cursor char itself is blocked; in VISUAL the
+                // selected span (which includes it) is tinted instead.
+                let (selected, selection, cursor_char) = if let Some((start, end)) =
+                    flash_char_range.filter(|_| flash_strength > 0.0)
+                {
+                    (
+                        char_range.is_some(),
+                        char_range_to_bytes(&msg.text, start, end),
+                        false,
+                    )
+                } else if let Some((start, end)) = char_range {
+                    (
+                        true,
+                        char_range_to_bytes(&msg.text, start, end),
+                        false,
+                    )
+                } else if cursor {
+                    (
+                        false,
+                        char_range_to_bytes(
+                            &msg.text,
+                            self.cursor_char_offset,
+                            self.cursor_char_offset,
+                        ),
+                        true,
+                    )
+                } else {
+                    (false, None, false)
+                };
+                list = list.child(self.render_message_row(
+                    thread,
+                    msg,
+                    cursor,
+                    RowVisual {
+                        in_range: selected,
+                        bytes: selection,
+                        cursor_char,
+                        flash,
+                    },
+                    cx,
+                ));
             }
             previous = Some(msg);
         }
@@ -297,13 +363,32 @@ impl ZaloGpuiApp {
         text: &str,
         theme: &gpui_kit::component::Theme,
         query: &str,
+        selection: Option<std::ops::Range<usize>>,
+        cursor_char: bool,
+        flash: f32,
     ) -> AnyElement {
+        // The range was computed on the raw message text; this string may be
+        // trimmed/emoji-converted, so clamp it onto char boundaries here.
+        let selection = selection
+            .filter(|range| range.start < text.len())
+            .map(|range| {
+                let mut start = range.start;
+                while start < text.len() && !text.is_char_boundary(start) {
+                    start += 1;
+                }
+                let mut end = range.end.min(text.len());
+                while end > start && !text.is_char_boundary(end) {
+                    end -= 1;
+                }
+                start..end
+            })
+            .filter(|range| !range.is_empty());
         let ranges = if query.trim().is_empty() {
             Vec::new()
         } else {
             highlight_ranges(text, query)
         };
-        if ranges.is_empty() {
+        if ranges.is_empty() && selection.is_none() {
             return div()
                 .whitespace_normal()
                 .child(text.to_string())
@@ -315,12 +400,41 @@ impl ZaloGpuiApp {
             font_weight: Some(FontWeight::SEMIBOLD),
             ..Default::default()
         };
+        let mut highlights: Vec<(std::ops::Range<usize>, HighlightStyle)> =
+            ranges.into_iter().map(|range| (range, highlight)).collect();
+        if let Some(selection) = selection {
+            let style = if cursor_char {
+                HighlightStyle {
+                    color: Some(theme.background),
+                    background_color: Some(blend_over(
+                        theme.ring.opacity(0.9),
+                        bright_fg(theme).opacity(0.8 * flash),
+                    )),
+                    font_weight: Some(FontWeight::SEMIBOLD),
+                    ..Default::default()
+                }
+            } else if flash > 0.0 {
+                HighlightStyle {
+                    color: Some(bright_fg(theme)),
+                    background_color: Some(blend_over(
+                        theme.ring.opacity(0.45),
+                        bright_fg(theme).opacity(0.7 * flash),
+                    )),
+                    font_weight: Some(FontWeight::SEMIBOLD),
+                    ..Default::default()
+                }
+            } else {
+                HighlightStyle {
+                    color: Some(bright_fg(theme)),
+                    background_color: Some(theme.ring.opacity(0.45)),
+                    ..Default::default()
+                }
+            };
+            highlights.push((selection, style));
+        }
         div()
             .whitespace_normal()
-            .child(
-                StyledText::new(text.to_string())
-                    .with_highlights(ranges.into_iter().map(|range| (range, highlight))),
-            )
+            .child(StyledText::new(text.to_string()).with_highlights(highlights))
             .into_any_element()
     }
 
@@ -329,6 +443,7 @@ impl ZaloGpuiApp {
         thread: &Thread,
         msg: &ChatMessage,
         cursor: bool,
+        visual: RowVisual,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let theme = cx.theme();
@@ -347,6 +462,7 @@ impl ZaloGpuiApp {
         let msg_for_reply = msg.clone();
         let msg_for_react = msg.clone();
         let msg_for_copy = msg.text.clone();
+        let msg_key_for_copy = message_id.clone();
         let msg_for_click = msg.clone();
         let actions = h_flex()
             .id(ElementId::Name(
@@ -386,10 +502,16 @@ impl ZaloGpuiApp {
                     .xsmall()
                     .icon(IconName::Copy)
                     .tooltip("Copy (y)")
-                    .on_click(move |_, _, cx| {
+                    .on_click(cx.listener(move |this, _, _, cx| {
                         cx.write_to_clipboard(ClipboardItem::new_string(msg_for_copy.clone()));
+                        if !msg_for_copy.trim().is_empty() {
+                            this.start_copy_flash(
+                                (msg_key_for_copy.clone(), 0),
+                                (msg_key_for_copy.clone(), usize::MAX),
+                            );
+                        }
                         cx.stop_propagation();
-                    }),
+                    })),
             );
 
         let delivery = delivery_label(msg);
@@ -533,7 +655,7 @@ impl ZaloGpuiApp {
                                     .child(self.render_image_placeholder(theme, "loading image…"));
                             }
                         } else if !trimmed.is_empty() {
-                            body = body.child(self.highlighted_text(trimmed, theme, search_query));
+                            body = body.child(self.highlighted_text(trimmed, theme, search_query, visual.bytes.clone(), visual.cursor_char, visual.flash));
                         }
                     }
                     kind => {
@@ -591,7 +713,7 @@ impl ZaloGpuiApp {
                     && !caption.starts_with("[Tập tin] ")
                     && !caption.starts_with("[Video] ")
                 {
-                    body = body.child(self.highlighted_text(caption, theme, search_query));
+                    body = body.child(self.highlighted_text(caption, theme, search_query, visual.bytes.clone(), visual.cursor_char, visual.flash));
                 }
             } else if messages::is_zalo_photo_message(msg) {
                 if let Some((key, _)) = photo_request(msg) {
@@ -612,7 +734,7 @@ impl ZaloGpuiApp {
                     && trimmed != "[Hình ảnh]"
                     && !trimmed.starts_with("[Hình ảnh] ")
                 {
-                    body = body.child(self.highlighted_text(trimmed, theme, search_query));
+                    body = body.child(self.highlighted_text(trimmed, theme, search_query, visual.bytes.clone(), visual.cursor_char, visual.flash));
                 }
             } else if let Some(location) = msg.resolved_location() {
                 body = body.child(
@@ -625,7 +747,7 @@ impl ZaloGpuiApp {
             } else {
                 let shown = crate::chat::text_emoticons_to_emoji(trimmed).into_owned();
                 if !shown.trim().is_empty() {
-                    body = body.child(self.highlighted_text(&shown, theme, search_query));
+                    body = body.child(self.highlighted_text(&shown, theme, search_query, visual.bytes.clone(), visual.cursor_char, visual.flash));
                 }
                 if let Some(link_title) = msg
                     .link_title
@@ -706,16 +828,20 @@ impl ZaloGpuiApp {
             })
             // Cursor and unread must stay distinguishable in all four combos:
             // list_active (#2f343e) vs the unread tint were near-identical.
-            .when(cursor && unread, |this| {
-                this.bg(theme
+            .bg(if cursor && unread {
+                theme
                     .ring
-                    .opacity(if theme.is_dark() { 0.22 } else { 0.15 }))
-            })
-            .when(cursor && !unread, |this| this.bg(chip_bg(theme)))
-            .when(unread && !cursor, |this| {
-                this.bg(theme
+                    .opacity(if theme.is_dark() { 0.22 } else { 0.15 })
+            } else if cursor {
+                chip_bg(theme)
+            } else if visual.in_range {
+                theme.ring.opacity(if theme.is_dark() { 0.14 } else { 0.10 })
+            } else if unread {
+                theme
                     .ring
-                    .opacity(if theme.is_dark() { 0.08 } else { 0.05 }))
+                    .opacity(if theme.is_dark() { 0.08 } else { 0.05 })
+            } else {
+                theme.ring.opacity(0.0)
             })
             .on_click(cx.listener(move |this, event, window, cx| {
                 if is_double_click(event) {
@@ -861,6 +987,8 @@ impl ZaloGpuiApp {
     fn render_help_comment(&self, theme: &gpui_kit::component::Theme) -> AnyElement {
         let hint = if self.message_search_open {
             "Type to search, ↑↓ match, enter search, esc cancel"
+        } else if self.visual_anchor.is_some() {
+            "Visual: hjkl extend, y copy, o swap, v/esc exit"
         } else if !self.composer_text.trim().is_empty() {
             "Press i to edit the draft, r to reply to the selected line"
         } else {
