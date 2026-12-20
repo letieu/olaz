@@ -238,6 +238,29 @@ pub fn tree_section_index(is_unread: bool, is_pinned: bool, is_later: bool) -> u
     }
 }
 
+/// (title, body) for a new-message OS notification banner.
+pub fn chat_notification_banner(name: &str, preview: &str, count: usize) -> (String, String) {
+    let title = crate::os_notify::compact_text(name, 80);
+    let title = if title.is_empty() {
+        APP_NAME.to_string()
+    } else {
+        title
+    };
+    let body = crate::os_notify::compact_text(preview, 120);
+    let body = if count > 1 {
+        if body.is_empty() {
+            format!("{count} new messages")
+        } else {
+            format!("{count} new messages: {body}")
+        }
+    } else if body.is_empty() {
+        "New message".to_string()
+    } else {
+        body
+    };
+    (title, body)
+}
+
 pub fn thread_display_name(is_group: bool, name: &str) -> String {
     if is_group {
         format!("# {name}")
@@ -273,14 +296,18 @@ pub fn fresh_unread_ids(
             if msg.id.is_empty() || old_ids.contains(&msg.id) {
                 return false;
             }
-            if was_empty {
+            // A known seen cursor wins even for summary threads with no loaded
+            // messages (startup): without this, was_empty marked every
+            // replayed message fresh — unread flash + notification flood
+            // until the next poll's cursor pruned them.
+            if !seen.trim().is_empty() {
+                return crate::unread::compare_ids(&msg.id, seen)
+                    == Some(std::cmp::Ordering::Greater);
+            }
+            if was_empty && old_max_ts == 0 {
                 return true;
             }
-            if seen.trim().is_empty() {
-                old_max_ts > 0 && msg.ts > old_max_ts
-            } else {
-                crate::unread::compare_ids(&msg.id, seen) == Some(std::cmp::Ordering::Greater)
-            }
+            old_max_ts > 0 && msg.ts > old_max_ts
         })
         .map(|msg| msg.id.clone())
         .collect()
@@ -641,6 +668,11 @@ pub struct ZaloGpuiApp {
     reaction_inbox: crate::reactions::ReactionInbox,
     _voice_player: Option<crate::audio::VoicePlaybackHandle>,
     pending_open_thread: Option<String>,
+    window_active: bool,
+    notification_response_registered: bool,
+    notification_seq: u64,
+    notification_routes: HashMap<String, (String, String)>,
+    pending_notification_route: Option<(String, String)>,
     pending_composer_sync: bool,
     initial_focus_pending: bool,
     last_window_title: String,
@@ -1281,6 +1313,11 @@ impl ZaloGpuiApp {
             reaction_inbox: crate::reactions::ReactionInbox::default(),
             _voice_player: None,
             pending_open_thread: None,
+            window_active: false,
+            notification_response_registered: false,
+            notification_seq: 0,
+            notification_routes: HashMap::new(),
+            pending_notification_route: None,
             pending_composer_sync: false,
             initial_focus_pending: true,
             last_window_title: String::new(),
@@ -3334,6 +3371,36 @@ impl ZaloGpuiApp {
                     }
                 }
             }
+            GuiEvent::BackgroundAccountActivity(activity)
+                if self.settings.enable_notifications && !activity.banners.is_empty() =>
+            {
+                    for banner in activity.banners.iter().take(3) {
+                        self.post_chat_notification(
+                            cx,
+                            &banner.thread_id,
+                            "",
+                            &banner.title,
+                            &banner.body,
+                        );
+                    }
+                    if activity.banners.len() > 3 {
+                        let first = &activity.banners[0];
+                        self.post_chat_notification(
+                            cx,
+                            &first.thread_id,
+                            "",
+                            APP_NAME,
+                            &format!(
+                                "{} other conversations have new messages",
+                                activity.banners.len() - 3
+                            ),
+                        );
+                    }
+                    #[cfg(not(target_os = "windows"))]
+                    if self.settings.play_notification_sound {
+                        crate::os_notify::play_notification_sound();
+                    }
+            }
             _ => {}
         }
     }
@@ -3354,6 +3421,33 @@ impl ZaloGpuiApp {
         }
     }
 
+    /// Post one OS banner and remember where its click should route
+    /// (empty message_key = latest message in the thread).
+    fn post_chat_notification(
+        &mut self,
+        cx: &mut Context<Self>,
+        thread_id: &str,
+        message_key: &str,
+        title: &str,
+        body: &str,
+    ) {
+        if self.notification_routes.len() > 32 {
+            self.notification_routes.clear();
+        }
+        self.notification_seq += 1;
+        let tag = format!("olaz-chat-{}", self.notification_seq);
+        self.notification_routes.insert(
+            tag.clone(),
+            (thread_id.to_string(), message_key.to_string()),
+        );
+        cx.show_system_notification(gpui_kit::SystemNotification {
+            tag: tag.into(),
+            title: title.into(),
+            body: body.into(),
+            actions: Vec::new(),
+        });
+    }
+
     fn merge_thread_updates(
         &mut self,
         updates: Vec<Thread>,
@@ -3369,10 +3463,12 @@ impl ZaloGpuiApp {
         let cursor_was_tail =
             self.cursor_message_id.is_none() || self.cursor_message_id == old_tail;
         let mut notice: Option<(String, String, usize, bool)> = None;
+        // (thread_id, message_key, name, preview, count, muted) per thread with fresh mail.
+        let mut banners: Vec<(String, String, String, String, usize, bool)> = Vec::new();
         for mut incoming in updates {
             incoming.messages.retain(|m| !message_is_blank(m));
             if let Some(idx) = self.threads.iter().position(|t| t.id == incoming.id) {
-                let (fresh, name, preview, muted) = if detect_new {
+                let (fresh, name, preview, muted, fresh_key) = if detect_new {
                     let existing = &self.threads[idx];
                     let old_ids: HashSet<String> = existing
                         .messages
@@ -3380,8 +3476,23 @@ impl ZaloGpuiApp {
                         .filter(|m| !m.id.is_empty())
                         .map(|m| m.id.clone())
                         .collect();
-                    let old_max_ts = existing.messages.iter().map(|m| m.ts).max().unwrap_or(0);
-                    let seen = existing.unread.last_seen_id.clone().unwrap_or_default();
+                    // Summary threads (startup) have no messages loaded; fall
+                    // back to their stored last-message marker as the seen
+                    // cursor / max ts so replayed history isn't "fresh".
+                    let old_max_ts = existing
+                        .messages
+                        .iter()
+                        .map(|m| m.ts)
+                        .max()
+                        .unwrap_or(0)
+                        .max(existing.presentation.last_message_ts);
+                    let seen = match &existing.unread.last_seen_id {
+                        Some(s) if !s.trim().is_empty() => s.clone(),
+                        _ if existing.messages.is_empty() => {
+                            existing.presentation.last_message_id.clone()
+                        }
+                        _ => String::new(),
+                    };
                     let was_empty = existing.messages.is_empty();
                     let fresh = fresh_unread_ids(
                         &incoming.messages,
@@ -3390,45 +3501,59 @@ impl ZaloGpuiApp {
                         old_max_ts,
                         was_empty,
                     );
-                    let preview = incoming
+                    let latest_fresh = incoming
                         .messages
                         .iter()
                         .rev()
-                        .find(|m| fresh.contains(&m.id))
-                        .map(|m| m.text.clone())
-                        .unwrap_or_default();
+                        .find(|m| fresh.contains(&m.id));
+                    let preview = latest_fresh.map(|m| m.text.clone()).unwrap_or_default();
+                    let fresh_key = latest_fresh.map(message_key).unwrap_or_default();
                     (
                         fresh,
                         existing.name.clone(),
                         preview,
                         self.thread_is_muted(existing),
+                        fresh_key,
                     )
                 } else {
-                    (Vec::new(), String::new(), String::new(), false)
+                    (Vec::new(), String::new(), String::new(), false, String::new())
                 };
                 crate::chat::merge_thread_into(&mut self.threads[idx], incoming, false);
                 if !fresh.is_empty() {
+                    let thread_id = self.threads[idx].id.clone();
                     let thread = &mut self.threads[idx];
                     for id in &fresh {
                         thread.unread.unread_ids.insert(id.clone());
                     }
                     thread.unread.fresh = true;
+                    banners.push((
+                        thread_id,
+                        fresh_key,
+                        name.clone(),
+                        preview.clone(),
+                        fresh.len(),
+                        muted,
+                    ));
                     notice = Some((name, preview, fresh.len(), muted));
                 }
             } else {
                 let fresh = if detect_new {
-                    fresh_unread_ids(&incoming.messages, "", &HashSet::new(), 0, true)
+                    // Respect the incoming server seen cursor when present so
+                    // an already-read thread isn't re-marked unread wholesale.
+                    let seen = incoming.unread.last_seen_id.clone().unwrap_or_default();
+                    fresh_unread_ids(&incoming.messages, &seen, &HashSet::new(), 0, true)
                 } else {
                     Vec::new()
                 };
                 let name = incoming.name.clone();
-                let preview = incoming
+                let latest_fresh = incoming
                     .messages
                     .iter()
                     .rev()
-                    .find(|m| fresh.contains(&m.id))
-                    .map(|m| m.text.clone())
-                    .unwrap_or_default();
+                    .find(|m| fresh.contains(&m.id));
+                let preview = latest_fresh.map(|m| m.text.clone()).unwrap_or_default();
+                let fresh_key = latest_fresh.map(message_key).unwrap_or_default();
+                let incoming_thread_id = incoming.id.clone();
                 for id in &fresh {
                     incoming.unread.unread_ids.insert(id.clone());
                 }
@@ -3438,6 +3563,14 @@ impl ZaloGpuiApp {
                 let muted = self.thread_is_muted(&incoming);
                 self.threads.push(incoming);
                 if !fresh.is_empty() {
+                    banners.push((
+                        incoming_thread_id,
+                        fresh_key,
+                        name.clone(),
+                        preview.clone(),
+                        fresh.len(),
+                        muted,
+                    ));
                     notice = Some((name, preview, fresh.len(), muted));
                 }
             }
@@ -3464,6 +3597,40 @@ impl ZaloGpuiApp {
                     format!("{count} new messages · {name}: {preview}")
                 };
                 self.show_toast(label, false, cx);
+            }
+        }
+        // OS banners mirror the toast, except for the conversation already on
+        // screen in an active window (the toast suffices there). Clicking a
+        // banner routes back via pending_notification_route (prepare_frame).
+        if self.settings.enable_notifications && !banners.is_empty() {
+            let eligible: Vec<&(String, String, String, String, usize, bool)> = banners
+                .iter()
+                .filter(|(tid, _, _, _, _, muted)| {
+                    !*muted
+                        && !(self.window_active
+                            && self.selected_thread_id.as_deref() == Some(tid.as_str()))
+                })
+                .collect();
+            for (tid, key, name, preview, count, _) in eligible.iter().take(3) {
+                let (title, body) = chat_notification_banner(name, preview, *count);
+                self.post_chat_notification(cx, tid, key, &title, &body);
+            }
+            if eligible.len() > 3 {
+                let first = eligible[0];
+                self.post_chat_notification(
+                    cx,
+                    &first.0,
+                    &first.1,
+                    APP_NAME,
+                    &format!(
+                        "{} other conversations have new messages",
+                        eligible.len() - 3
+                    ),
+                );
+            }
+            #[cfg(not(target_os = "windows"))]
+            if !eligible.is_empty() && self.settings.play_notification_sound {
+                crate::os_notify::play_notification_sound();
             }
         }
         if self.selected_thread_id.is_none() {

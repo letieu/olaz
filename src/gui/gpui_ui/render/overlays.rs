@@ -536,6 +536,55 @@ impl ZaloGpuiApp {
                             .child(
                                 "Shift + Enter always inserts a newline. Drafts are saved per conversation.",
                             ),
+                    )
+                    .child(
+                        div()
+                            .text_size(fs(12.))
+                            .text_color(theme.muted_foreground)
+                            .pt_2()
+                            .child("NOTIFICATIONS"),
+                    )
+                    .child(
+                        v_flex()
+                            .gap_1()
+                            .child(
+                                Switch::new("notifications-enabled")
+                                    .checked(self.settings.enable_notifications)
+                                    .label("Desktop notifications")
+                                    .on_change(cx.listener(|this, checked, _, cx| {
+                                        this.settings.enable_notifications = *checked;
+                                        this.settings.save();
+                                        this.status_msg = if *checked {
+                                            "Desktop notifications on".into()
+                                        } else {
+                                            "Desktop notifications off".into()
+                                        };
+                                        cx.notify();
+                                    })),
+                            )
+                            .child(
+                                div()
+                                    .text_size(fs(12.))
+                                    .text_color(theme.muted_foreground)
+                                    .child(
+                                        "OS banner for new messages; clicking it jumps to the message. Suppressed for the conversation on screen.",
+                                    ),
+                            ),
+                    )
+                    .child(
+                        Switch::new("notifications-sound")
+                            .checked(self.settings.play_notification_sound)
+                            .label("Notification sound")
+                            .on_change(cx.listener(|this, checked, _, cx| {
+                                this.settings.play_notification_sound = *checked;
+                                this.settings.save();
+                                this.status_msg = if *checked {
+                                    "Notification sound on".into()
+                                } else {
+                                    "Notification sound off".into()
+                                };
+                                cx.notify();
+                            })),
                     );
             }
             SettingsTab::Privacy => {

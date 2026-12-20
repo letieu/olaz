@@ -1,6 +1,6 @@
 use olaz::chat::{ChatMessage, CLEAR_REACTION_CODE};
 use olaz::gui::gpui_ui::{
-    emoji_completions, emoji_token_prefix, fresh_unread_ids,
+    chat_notification_banner, emoji_completions, emoji_token_prefix, fresh_unread_ids,
     highlight_ranges, message_has_user_reaction, message_is_blank, message_text_matches,
     message_user_reaction, nearest_visible_message, palette_match_score,
     phone_sync_progress_label, reaction_emoji_for_key,
@@ -156,6 +156,22 @@ fn fresh_unread_ids_detect_new_incoming_messages() {
     );
     assert!(fresh_unread_ids(&messages, "", &HashSet::new(), 0, false).is_empty());
     assert_eq!(fresh_unread_ids(&messages, "", &old_ids, 90, true).len(), 1);
+    // Seen cursor wins over was_empty (startup summaries have no loaded
+    // messages): history at/below the cursor is not fresh, even when the
+    // caller knows no message ids yet.
+    assert_eq!(
+        fresh_unread_ids(&messages, "1001", &HashSet::new(), 0, true),
+        Vec::<String>::new()
+    );
+    assert_eq!(
+        fresh_unread_ids(&messages, "1000", &HashSet::new(), 0, true),
+        vec!["1001".to_string()]
+    );
+    // was_empty with a known max ts only the truly newer messages count.
+    assert_eq!(
+        fresh_unread_ids(&messages, "", &HashSet::new(), 95, true),
+        vec!["1001".to_string()]
+    );
 }
 
 #[test]
@@ -517,4 +533,24 @@ fn remove_key_always_clears_even_without_reactor_ids() {
         Some(CLEAR_REACTION_CODE)
     );
     assert_eq!(reaction_code_for_prompt_key(&count_only, "42", "x"), None);
+}
+
+#[test]
+fn notification_banner_compacts_and_counts() {
+    assert_eq!(
+        chat_notification_banner("  Alice\nBob ", "hello   world", 1),
+        ("Alice Bob".to_string(), "hello world".to_string())
+    );
+    assert_eq!(
+        chat_notification_banner("Alice", "", 3),
+        ("Alice".to_string(), "3 new messages".to_string())
+    );
+    assert_eq!(
+        chat_notification_banner("", "hi", 1),
+        ("Olaz".to_string(), "hi".to_string())
+    );
+    let (_, body) = chat_notification_banner("A", &"x".repeat(200), 2);
+    assert!(body.starts_with("2 new messages: "));
+    assert!(body.ends_with('…'));
+    assert!(body.chars().count() <= 140);
 }

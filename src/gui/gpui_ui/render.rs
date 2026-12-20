@@ -93,6 +93,40 @@ impl ZaloGpuiApp {
 
 impl ZaloGpuiApp {
     pub(super) fn prepare_frame(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.window_active = window.is_window_active();
+        if !self.notification_response_registered {
+            self.notification_response_registered = true;
+            let weak = cx.weak_entity();
+            cx.on_system_notification_response(move |response, app| {
+                let _ = weak.update(app, |this, cx| {
+                    if let Some(route) = this.notification_routes.remove(response.tag.as_ref()) {
+                        this.pending_notification_route = Some(route);
+                        cx.notify();
+                    }
+                });
+            });
+        }
+        if let Some((thread_id, key)) = self.pending_notification_route.take() {
+            window.activate_window();
+            if let Some(idx) = self.threads.iter().position(|t| t.id == thread_id) {
+                if self.selected_thread_id.as_deref() != Some(thread_id.as_str()) {
+                    self.select_thread(idx, window, cx, FocusTarget::Keep, false);
+                }
+                let target = if key.is_empty() {
+                    self.threads[idx].messages.len().checked_sub(1)
+                } else {
+                    self.threads[idx]
+                        .messages
+                        .iter()
+                        .position(|m| super::message_key(m) == key)
+                };
+                if let Some(target) = target {
+                    self.cursor_message_id =
+                        Some(super::message_key(&self.threads[idx].messages[target]));
+                    self.scroll_to_message_child(idx, target, window, cx);
+                }
+            }
+        }
         if let Some(thread_id) = self.pending_open_thread.take() {
             if let Some(idx) = self.threads.iter().position(|t| t.id == thread_id) {
                 self.select_thread(idx, window, cx, FocusTarget::Keep, false);

@@ -535,8 +535,8 @@ pub(crate) struct AppSettings {
     pub(crate) custom_accent_color: Option<String>,
     pub(crate) custom_bubble_out_bg: Option<String>,
     pub(crate) custom_bubble_in_bg: Option<String>,
-    enable_notifications: bool,
-    play_notification_sound: bool,
+    pub(crate) enable_notifications: bool,
+    pub(crate) play_notification_sound: bool,
     #[serde(default)]
     pub(crate) tray_bubble_mode: TrayBubbleMode,
     quick_messages_enabled: bool,
