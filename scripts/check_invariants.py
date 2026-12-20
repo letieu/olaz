@@ -301,7 +301,7 @@ def check_r3_architecture_boundaries() -> list[Violation]:
 def check_r4_fragile_patterns_and_workaround_comments() -> list[Violation]:
     violations: list[Violation] = []
     sleep_fix = (
-        "FIX ROOT CAUSE: Never call `thread::sleep` on the immediate-mode egui UI thread; "
+        "FIX ROOT CAUSE: Never call `thread::sleep` on the GPUI UI thread; "
         "it freezes IME input and scrolling. Move blocking waits into `src/gui/worker.rs` "
         "or use non-blocking frame state transitions."
     )

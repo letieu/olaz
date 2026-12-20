@@ -39,7 +39,7 @@ Ubiquitous language for `olaz`. Use these terms verbatim in issues, ADRs, tests 
 | Term | Definition | Avoid |
 | :--- | :--- | :--- |
 | **Worker** | Tokio task owning all network, disk and crypto work; communicates with the UI via `WorkerCmd` / `WorkerEvent`. | "backend", "service" |
-| **UI thread** | The egui/ratatui event loop; must never block on I/O. | "frontend" |
+| **UI thread** | The GPUI main thread; must never block on I/O. | "frontend" |
 | **Store** | Local SQLite database managed by `MessageStore`. | "cache" (cache is non-authoritative) |
 | **Call** | VoIP session (audio/video) handled by `src/call.rs` and `src/audio.rs`. | "phone" |
 

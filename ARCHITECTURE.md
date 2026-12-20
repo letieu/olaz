@@ -12,10 +12,8 @@ single-instance lock, then launches the **GPUI** frontend. All network and
 disk work happens on a background Tokio worker thread (`zalo-worker`) that
 talks to Zalo's HTTP/WebSocket APIs. The UI and the worker communicate over
 two channels: `WorkerCmd` (UI → worker) and `GuiEvent` (worker → UI). There
-is exactly one GUI — GPUI, keyboard-first (Vim-style). Everything else
-(legacy egui shell, TUI, calls, agent/MCP/API modes, Telegram bridge,
-backup/print/updater, LLM) has been removed; if you are looking for those,
-they no longer exist in this tree.
+is exactly one GUI — GPUI, keyboard-first (Vim-style); there is no other
+frontend in this tree.
 
 ## Runtime diagram
 
@@ -46,10 +44,9 @@ Channels:
 | UI → worker | `WorkerCmd` (~21 variants) | `src/gui/worker.rs` | `ZaloGpuiApp::send_cmd()` in `gpui_ui/mod.rs`, via the `WORKER_TX` static |
 | Worker → UI | `GuiEvent` | `src/gui.rs` | worker handlers, via `GuiTx` (cloneable sender wrapper) |
 
-`GuiTx` used to drag an `egui::Context` through every signature for repaint
-wake-ups; it is now a plain sender plus a no-op `WakeContext` threaded
-through worker signatures. GPUI wakes itself by draining the `GuiEvent`
-channel from its own forwarder thread — do not reintroduce egui types.
+`GuiTx` is a plain sender plus a no-op `WakeContext` threaded through worker
+signatures. GPUI wakes itself by draining the `GuiEvent` channel from its
+own forwarder thread.
 
 ## Startup sequence (`src/main.rs`)
 
@@ -147,7 +144,7 @@ never hardcode.
 | :--- | :--- |
 | `src/gui.rs` | Shared GUI plumbing: `GuiEvent` enum, `GuiTx`, `WakeContext`, `AppSettings` (load/save, defaults), `RgbaImage`/`Vec2`/`Pos2`/`Rect` value types, QR blur, sticker-fetch queueing helpers, sync-status formatting |
 | `src/gui/worker.rs` (~5.5k lines) | The background worker: `WorkerCmd` enum + match handlers, Tokio runtime spawn (`spawn_session_worker`), WS realtime loop, HTTP poll fallback, account switching, settings writer thread, media download/prefetch. GPUI-only command set — if GPUI doesn't send it, it shouldn't be here |
-| `src/gui/messages.rs` | Pure parsing/layout helpers shared with GPUI: inline-markdown runs, OA-card parsing, photo/video sizing, cover-UV math, clipboard image readback. (The egui `render_*` functions that used to live here are gone.) |
+| `src/gui/messages.rs` | Pure parsing/layout helpers shared with GPUI: inline-markdown runs, OA-card parsing, photo/video sizing, cover-UV math, clipboard image readback. |
 | `src/gui/attachments.rs` | Attachment queue types + native file/folder pickers + clipboard file lists used by `WorkerCmd::PickAttachments` |
 | `src/gui/gpui_ui/mod.rs` (~5k lines) | GPUI app: state (`ZaloGpuiApp`), event/command handling, key handling dispatch, settings, login screens |
 | `src/gui/gpui_ui/render.rs` + `render/chat.rs` + `render/overlays.rs` | GPUI rendering: sidebar/chat bubbles/composer, popovers/palette/settings overlays |
