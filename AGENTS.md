@@ -12,7 +12,7 @@ Native Rust Zalo client (`olaz`). Commands: `python -B scripts/check_invariants.
 ## Default GPUI GUI
 
 - Read `src/gui/gpui_ui/AGENTS.md` before changing the default GUI (`--gui`); it documents the design source, module map, key model, buffer/child-index invariants, and known gaps.
-- Never drive the live app with automated keystrokes or send test messages. Use `cargo test --locked --test gpui_ui_logic` for logic checks; `olaz --gui-egui` remains the legacy feature-complete GUI.
+- Never drive the live app with automated keystrokes or send test messages. Use `cargo test --locked --test gpui_ui_logic` for logic checks.
 
 ## Automated Rule Enforcement
 
