@@ -704,11 +704,18 @@ impl ZaloGpuiApp {
             } else {
                 theme.border.opacity(0.0)
             })
-            .when(cursor, |this| this.bg(theme.list_active))
+            // Cursor and unread must stay distinguishable in all four combos:
+            // list_active (#2f343e) vs the unread tint were near-identical.
+            .when(cursor && unread, |this| {
+                this.bg(theme
+                    .ring
+                    .opacity(if theme.is_dark() { 0.22 } else { 0.15 }))
+            })
+            .when(cursor && !unread, |this| this.bg(chip_bg(theme)))
             .when(unread && !cursor, |this| {
                 this.bg(theme
                     .ring
-                    .opacity(if theme.is_dark() { 0.06 } else { 0.05 }))
+                    .opacity(if theme.is_dark() { 0.08 } else { 0.05 }))
             })
             .on_click(cx.listener(move |this, event, window, cx| {
                 if is_double_click(event) {
