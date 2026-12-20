@@ -466,15 +466,11 @@ impl ZaloGpuiApp {
         };
         let mut bar = h_flex()
             .id("command-bar")
-            .w_full()
-            .flex_none()
-            .h(px(28.))
+            .flex_1()
+            .min_w_0()
             .items_center()
             .gap_1()
-            .px_3p5()
-            .bg(theme.sidebar)
-            .border_t_1()
-            .border_color(theme.border)
+            .px_2()
             .font_family(mono.clone())
             .text_size(fs(13.));
         if self.message_search_open {
@@ -583,7 +579,8 @@ impl ZaloGpuiApp {
         bar.into_any_element()
     }
 
-    fn render_status_bar(&self, _window: &Window, cx: &mut Context<Self>) -> AnyElement {
+    fn render_status_bar(&self, window: &Window, cx: &mut Context<Self>) -> AnyElement {
+        let command_bar = self.render_command_bar(window, cx);
         let theme = cx.theme();
         let mono = theme.mono_font_family.clone();
         let error_text = if self.status_msg.starts_with('⚠')
@@ -632,6 +629,8 @@ impl ZaloGpuiApp {
             .h(px(30.))
             .items_center()
             .bg(theme.title_bar)
+            .border_t_1()
+            .border_color(theme.border)
             .child(
                 h_flex()
                     .flex_1()
@@ -711,6 +710,7 @@ impl ZaloGpuiApp {
                         )
                     }),
             )
+            .child(command_bar)
             .child(
                 h_flex()
                     .flex_none()
@@ -778,7 +778,7 @@ impl ZaloGpuiApp {
         if self.info_open {
             main_row = main_row.child(self.render_info_panel(cx));
         }
-        let status_bar = self.render_status_bar(window, cx);
+        let bottom_bar = self.render_status_bar(window, cx);
         h_flex()
             .size_full()
             .min_h_0()
@@ -789,8 +789,7 @@ impl ZaloGpuiApp {
                     .min_w_0()
                     .h_full()
                     .child(main_row)
-                    .child(status_bar)
-                    .child(self.render_command_bar(window, cx)),
+                    .child(bottom_bar),
             )
             .into_any_element()
     }

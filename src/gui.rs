@@ -545,7 +545,7 @@ pub(crate) struct AppSettings {
     friend_src_qr: bool,
     friend_src_group: bool,
     friend_src_card: bool,
-    pub(crate) theme_mode: String, // "light" | "dark" | "system"
+    pub(crate) theme_mode: String, // "system" or a named theme id
     pub(crate) use_avatar_as_wallpaper: bool,
     pub(crate) font_family: String,
     pub(crate) font_scale: f32,

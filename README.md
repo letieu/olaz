@@ -8,7 +8,7 @@ Native **Rust** Zalo desktop client built with GPUI. Talks directly to the Zalo 
 
 ## Features
 
-- **GPUI UI (`--gui`, default):** keyboard-first, chat-as-buffer layout, One Dark theme, Vim-style navigation (`j/k`, `gg/G`, `H/M/L`, `ctrl d/u`, `r` reply, `y` copy, `R`/`gr` reaction panel, `p` pin, `m` mute, `u` unread, `x` handled, `s` later, `/` search, `?` shortcuts).
+- **GPUI UI (`--gui`, default):** keyboard-first, chat-as-buffer layout, named color themes (One Dark/Light, GitHub Dark/Light, Kanagawa, Rosé Pine, Tokyo Night, Nord), Vim-style navigation (`j/k`, `gg/G`, `H/M/L`, `ctrl d/u`, `r` reply, `y` copy, `R`/`gr` reaction panel, `p` pin, `m` mute, `u` unread, `x` handled, `s` later, `/` search, `?` shortcuts).
 - **Jump palette** (`space space`, `⌘K`, `⌘F`): conversation list by default; type `/` or `:` to switch to command mode (`▸ pin`, `▸ later`, `▸ messages` + commands). `▸ messages` is the only place that scans message text.
 - **Compose:** `Enter` sends, `Shift+Enter` newline, `:shortcode` + `Tab` emoji, `⇧⌘A` attach files (composer focuses automatically after picking), `⌘V` paste images/files, colored `#N` attachment chips, `Backspace` on empty text removes the last attachment, drafts saved per conversation.
 - **macOS touches:** sidebar/info panel toggle buttons in the title bar, font-size setting (90–130%) in Settings → Appearance, smooth composer caret, optional auto input-language switch (Vietnamese in INSERT / English in NORMAL), `--export-cookie [path]` writes a `zca-js`-compatible `cookie.json`.

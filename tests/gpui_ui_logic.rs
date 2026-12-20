@@ -1,9 +1,9 @@
 use olaz::chat::{ChatMessage, CLEAR_REACTION_CODE};
 use olaz::gui::gpui_ui::{
-    chat_notification_banner, copy_flash_strength, emoji_completions, emoji_token_prefix,
+    canonical_theme_id, chat_notification_banner, copy_flash_strength, emoji_completions, emoji_token_prefix,
     fresh_unread_ids, highlight_ranges, message_has_user_reaction, message_is_blank,
     message_text_matches, message_user_reaction, nearest_visible_message, palette_match_score,
-    char_range_to_bytes, clamp_char_offset, phone_sync_progress_label, reaction_emoji_for_key,
+    preferred_mono_font, char_range_to_bytes, clamp_char_offset, phone_sync_progress_label, reaction_emoji_for_key,
     reaction_code_for_prompt_key, reaction_prompt_default_index, reaction_toggle_code,
     set_later_thread, smooth_caret_spring, step_index, thread_display_name, tree_section_index,
     step_char_cursor, visual_message_char_range, visual_order, visual_range, word_step,
@@ -964,4 +964,30 @@ fn preset_token_at_cursor_matches_token_ending_at_cursor() {
     assert_eq!(preset_token_at_cursor("@hi ", 4), None);
     // Multibyte before the token keeps byte indices valid.
     assert_eq!(preset_token_at_cursor("chào @hi", 9), Some(("hi".to_string(), 6)));
+}
+
+#[test]
+fn preferred_mono_font_skips_menlo_and_falls_back_to_system_ui() {
+    let installed = vec!["Menlo".to_string(), "JetBrainsMono Nerd Font Mono".to_string()];
+    assert_eq!(preferred_mono_font(&installed), "JetBrainsMono Nerd Font Mono");
+    assert_eq!(preferred_mono_font(&["Menlo".to_string()]), ".SystemUIFont");
+    assert_eq!(preferred_mono_font(&[]), ".SystemUIFont");
+}
+
+#[test]
+fn theme_aliases_resolve_to_canonical_ids() {
+    assert_eq!(canonical_theme_id(""), "dark");
+    assert_eq!(canonical_theme_id("dark"), "dark");
+    assert_eq!(canonical_theme_id("one-dark"), "dark");
+    assert_eq!(canonical_theme_id("light"), "light");
+    assert_eq!(canonical_theme_id("One Light"), "light");
+    assert_eq!(canonical_theme_id("system"), "system");
+    assert_eq!(canonical_theme_id("GitHub-Dark"), "github-dark");
+    assert_eq!(canonical_theme_id("github_light"), "github-light");
+    assert_eq!(canonical_theme_id("kanagawa"), "kanagawa");
+    assert_eq!(canonical_theme_id("Rosé Pine"), "rose-pine");
+    assert_eq!(canonical_theme_id("rose_pine"), "rose-pine");
+    assert_eq!(canonical_theme_id("tokyo-night"), "tokyo-night");
+    assert_eq!(canonical_theme_id("nord"), "nord");
+    assert_eq!(canonical_theme_id("not-a-theme"), "dark");
 }

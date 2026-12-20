@@ -1,6 +1,7 @@
 mod render;
 mod theme;
 pub mod vim;
+pub use theme::{canonical_theme_id, preferred_mono_font};
 
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
@@ -1430,9 +1431,9 @@ pub fn run(
         .run(move |cx| {
             gpui_kit::init(cx);
             bind_keys(cx);
-            let mode =
-                theme::resolve_theme_mode(&initial.settings.theme_mode, cx.window_appearance());
-            theme::apply_theme(mode, initial.settings.normalized_font_scale(), cx);
+            let theme_id =
+                theme::resolve_theme_name(&initial.settings.theme_mode, cx.window_appearance());
+            theme::apply_theme(theme_id, initial.settings.normalized_font_scale(), cx);
             cx.activate(true);
 
             let mut options = WindowOptions {
@@ -2020,14 +2021,9 @@ impl ZaloGpuiApp {
         };
 
         let appearance_sub = cx.observe_window_appearance(window, |this, _window, cx| {
-            if this
-                .settings
-                .theme_mode
-                .trim()
-                .eq_ignore_ascii_case("system")
-            {
-                let mode = theme::resolve_theme_mode("system", cx.window_appearance());
-                theme::apply_theme(mode, this.settings.normalized_font_scale(), cx);
+            if theme::canonical_theme_id(&this.settings.theme_mode) == "system" {
+                let theme_id = theme::resolve_theme_name("system", cx.window_appearance());
+                theme::apply_theme(theme_id, this.settings.normalized_font_scale(), cx);
                 cx.notify();
             }
         });
@@ -3159,7 +3155,12 @@ impl ZaloGpuiApp {
             self.composer_input
                 .read(cx)
                 .prepaint_caret_geometry()
-                .map(|g| g.cursor_bounds())
+                .map(|g| {
+                    let mut bounds = g.cursor_bounds();
+                    // cursor_bounds() x already carries horizontal scroll; y is content-space, so add the vertical scroll offset paint uses.
+                    bounds.origin.y += g.scroll_offset().y;
+                    bounds
+                })
         } else {
             None
         };
@@ -5619,12 +5620,12 @@ impl ZaloGpuiApp {
         self.settings.theme_mode = mode.to_string();
         self.settings.save();
         let appearance = cx.window_appearance();
-        let resolved = theme::resolve_theme_mode(mode, appearance);
+        let resolved = theme::resolve_theme_name(mode, appearance);
         theme::apply_theme(resolved, self.settings.normalized_font_scale(), cx);
-        self.status_msg = match mode {
-            "system" => "System theme".into(),
-            "light" => "Light theme".into(),
-            _ => "Dark theme".into(),
+        self.status_msg = if theme::canonical_theme_id(mode) == "system" {
+            "System theme".into()
+        } else {
+            format!("Theme: {}", theme::theme_label(resolved))
         };
         cx.notify();
     }
@@ -6360,7 +6361,7 @@ impl ZaloGpuiApp {
             (
                 PaletteCommand::DeleteMessage,
                 "Delete message for me".to_string(),
-                "d",
+                "",
             ),
             (
                 PaletteCommand::NextUnread,
@@ -7380,10 +7381,6 @@ impl ZaloGpuiApp {
                 }
                 "d" if was_g => {
                     self.follow_quoted_message(window, cx);
-                    cx.stop_propagation();
-                }
-                "d" => {
-                    self.delete_cursor_message(cx);
                     cx.stop_propagation();
                 }
                 "n" if !self.message_search_matches.is_empty() => {

@@ -7,11 +7,14 @@ use gpui_kit::component::v_flex;
 use gpui_kit::component::{ActiveTheme, Sizable as _, Theme};
 use gpui_kit::prelude::*;
 use gpui_kit::{
-    div, img, px, AnyElement, Context, ElementId, FontWeight, IntoElement, MouseButton,
+    div, img, px, rgb, AnyElement, Context, ElementId, FontWeight, IntoElement, MouseButton,
     ObjectFit, Window,
 };
 
-use super::super::theme::{bright_fg, chip_bg, fs, palette_sel_bg, sender_color, strong_border};
+use super::super::theme::{
+    bright_fg, canonical_theme_id, chip_bg, fs, named_palettes, palette_sel_bg, sender_color,
+    strong_border,
+};
 use super::super::{theme, Overlay, PaletteFolder, SettingsTab, ZaloGpuiApp};
 
 impl ZaloGpuiApp {
@@ -243,19 +246,44 @@ impl ZaloGpuiApp {
 
     fn render_theme_choice(
         &self,
-        mode: &'static str,
+        id: &'static str,
         label: &'static str,
+        swatches: [u32; 4],
+        selected: bool,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let theme = cx.theme();
-        let selected = self.settings.theme_mode.trim().eq_ignore_ascii_case(mode)
-            || (self.settings.theme_mode.trim().is_empty() && mode == "dark");
-        div()
-            .id(ElementId::Name(format!("theme-choice-{}", mode).into()))
-            .flex_1()
-            .pb_1()
+        let mut preview = h_flex().gap_1();
+        for hex in swatches {
+            preview = preview.child(
+                div()
+                    .size(px(12.))
+                    .rounded(px(3.))
+                    .border_1()
+                    .border_color(theme.border)
+                    .bg(rgb(hex)),
+            );
+        }
+        v_flex()
+            .id(ElementId::Name(format!("theme-choice-{}", id).into()))
+            .w(px(144.))
+            .gap_1p5()
+            .px_2()
+            .py_2()
+            .rounded(px(8.))
+            .border_1()
+            .border_color(if selected {
+                theme.ring
+            } else {
+                theme.border
+            })
+            .when(selected, |this| this.bg(palette_sel_bg(theme)))
+            .when(!selected, |this| {
+                this.bg(theme.group_box)
+                    .hover(|s| s.border_color(strong_border(theme)))
+            })
             .cursor_pointer()
-            .text_size(fs(13.))
+            .text_size(fs(12.))
             .font_weight(if selected {
                 FontWeight::SEMIBOLD
             } else {
@@ -264,16 +292,10 @@ impl ZaloGpuiApp {
             .text_color(if selected {
                 bright_fg(theme)
             } else {
-                theme.muted_foreground
+                theme.foreground
             })
-            .border_b_1()
-            .border_color(if selected {
-                theme.ring
-            } else {
-                theme.border.opacity(0.0)
-            })
-            .hover(|s| s.text_color(bright_fg(theme)))
-            .on_click(cx.listener(move |this, _, _, cx| this.set_theme_mode(mode, cx)))
+            .on_click(cx.listener(move |this, _, _, cx| this.set_theme_mode(id, cx)))
+            .child(preview)
             .child(label)
             .into_any_element()
     }
@@ -424,22 +446,42 @@ impl ZaloGpuiApp {
                         .child(label)
                         .into_any_element()
                 };
+                let system_selected =
+                    canonical_theme_id(&self.settings.theme_mode) == "system";
+                let canonical = canonical_theme_id(&self.settings.theme_mode);
+                let mut theme_cards = h_flex().w_full().flex_wrap().gap_2().pt_1();
+                theme_cards = theme_cards.child(self.render_theme_choice(
+                    "system",
+                    "System",
+                    [0x282c34, 0xfcfcfd, 0x74ade8, 0xe5e9f0],
+                    system_selected,
+                    cx,
+                ));
+                for palette in named_palettes() {
+                    let selected = !system_selected && canonical == palette.id;
+                    theme_cards = theme_cards.child(self.render_theme_choice(
+                        palette.id,
+                        palette.label,
+                        palette.swatches(),
+                        selected,
+                        cx,
+                    ));
+                }
                 content = content
                     .child(
                         div()
                             .text_size(fs(12.))
                             .text_color(theme.muted_foreground)
-                            .child("Follow the system or force light / dark."),
+                            .child("Follow the system or pick a color theme."),
                     )
                     .child(
-                        h_flex()
-                            .w_full()
-                            .gap_5()
+                        div()
                             .pt_1()
-                            .child(self.render_theme_choice("light", "Light", cx))
-                            .child(self.render_theme_choice("dark", "Dark", cx))
-                            .child(self.render_theme_choice("system", "System", cx)),
+                            .text_size(fs(12.))
+                            .text_color(theme.muted_foreground)
+                            .child("THEME"),
                     )
+                    .child(theme_cards)
                     .child(
                         div()
                             .pt_2()
@@ -880,7 +922,6 @@ impl ZaloGpuiApp {
                     .child(row("Keyboard shortcuts", "?"))
                     .child(row("Settings", "⌘,"))
                     .child(row("Next / previous unread conversation", ".  ,"))
-                    .child(row("Delete message for me", "d"))
                     .child(row("Save for later", "s"))
                     .child(row("Mark handled & next unread", "x"))
                     .child(row("Mark unread", "u"))
