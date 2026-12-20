@@ -231,6 +231,8 @@ pub(super) enum PaletteCommand {
     ToggleInfo,
     ReplyLast,
     MarkUnread,
+    TogglePin,
+    ToggleMute,
     DeleteMessage,
     NextUnread,
     PrevUnread,
@@ -5394,6 +5396,16 @@ impl ZaloGpuiApp {
                 "u",
             ),
             (
+                PaletteCommand::TogglePin,
+                "Pin / unpin conversation".to_string(),
+                "",
+            ),
+            (
+                PaletteCommand::ToggleMute,
+                "Mute / unmute conversation".to_string(),
+                "",
+            ),
+            (
                 PaletteCommand::DeleteMessage,
                 "Delete message for me".to_string(),
                 "d",
@@ -5580,6 +5592,8 @@ impl ZaloGpuiApp {
                 PaletteCommand::ToggleInfo => self.toggle_info(cx),
                 PaletteCommand::ReplyLast => self.reply_to_last_incoming(window, cx),
                 PaletteCommand::MarkUnread => self.mark_selected_unread(cx),
+                PaletteCommand::TogglePin => self.toggle_selected_pin(cx),
+                PaletteCommand::ToggleMute => self.toggle_selected_mute(cx),
                 PaletteCommand::DeleteMessage => self.delete_cursor_message(cx),
                 PaletteCommand::NextUnread => {
                     if !self.jump_unread(true, window, cx) {
@@ -6293,20 +6307,12 @@ impl ZaloGpuiApp {
                     self.jump_viewport_message(1, window, cx);
                     cx.stop_propagation();
                 }
-                "m" => {
-                    self.toggle_selected_mute(cx);
-                    cx.stop_propagation();
-                }
                 "u" => {
                     self.mark_selected_unread(cx);
                     cx.stop_propagation();
                 }
                 "p" if shifted => {
                     self.open_presets_folder(false, window, cx);
-                    cx.stop_propagation();
-                }
-                "p" => {
-                    self.toggle_selected_pin(cx);
                     cx.stop_propagation();
                 }
                 "s" => {

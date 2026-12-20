@@ -848,9 +848,7 @@ impl ZaloGpuiApp {
                         "Pick highlighted reaction · ✖ removes mine · cancel",
                         "↵  esc",
                     ))
-                    .child(row("Pin / unpin", "p"))
                     .child(row("Open preset messages", "P  ctrl-p"))
-                    .child(row("Mute / unmute", "m"))
                     .child(group_title("COMPOSE"))
                     .child(row("Send", "↵"))
                     .child(row("New line", "⇧↵"))

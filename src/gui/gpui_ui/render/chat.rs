@@ -1339,7 +1339,7 @@ impl ZaloGpuiApp {
                                     "info-pin",
                                     IconName::Pin,
                                     if pinned { "Unpin" } else { "Pin conversation" },
-                                    "p",
+                                    "",
                                 )
                                 .on_click(cx.listener(|this, _, _, cx| this.toggle_selected_pin(cx))),
                             )
@@ -1361,7 +1361,7 @@ impl ZaloGpuiApp {
                                     "info-mute",
                                     if muted { IconName::Bell } else { IconName::BellOff },
                                     if muted { "Unmute" } else { "Mute" },
-                                    "m",
+                                    "",
                                 )
                                 .on_click(cx.listener(|this, _, _, cx| this.toggle_selected_mute(cx))),
                             ),
