@@ -32,6 +32,9 @@ pub struct MessagePreset {
     pub name: String,
     pub text: String,
     pub path: String,
+    /// Backing file inside `presets/` for file-based presets (empty for legacy
+    /// settings-only presets). Deleting the preset deletes this file.
+    pub file: String,
 }
 
 impl MessagePreset {
@@ -91,6 +94,179 @@ pub fn upsert_preset(presets: &mut Vec<MessagePreset>, preset: MessagePreset) ->
     }
 }
 
+/// Folder (relative to the data dir the app chdirs into) holding file-based
+/// presets: one file per preset, filename = preset name. Edit with any editor.
+pub fn preset_dir() -> std::path::PathBuf {
+    std::path::PathBuf::from("presets")
+}
+
+fn preset_is_text_ext(ext: &str) -> bool {
+    matches!(ext.to_ascii_lowercase().as_str(), "txt" | "md" | "text" | "log")
+}
+
+/// Scan `dir` (non-recursive) into presets: text-like files become text
+/// presets (content read now), everything else becomes a file/image preset
+/// referencing the file. Hidden files are skipped; result sorted by name.
+pub fn scan_preset_files(dir: &std::path::Path) -> Vec<MessagePreset> {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return Vec::new();
+    };
+    let mut out: Vec<MessagePreset> = Vec::new();
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if !path.is_file() {
+            continue;
+        }
+        let file_name = path.file_name().and_then(|n| n.to_str()).unwrap_or("");
+        if file_name.starts_with('.') || file_name.trim().is_empty() {
+            continue;
+        }
+        let name = path
+            .file_stem()
+            .and_then(|s| s.to_str())
+            .unwrap_or(file_name)
+            .to_string();
+        let ext = path.extension().and_then(|e| e.to_str()).unwrap_or("");
+        let file_str = path.to_string_lossy().into_owned();
+        let text_like = preset_is_text_ext(ext)
+            || (ext.is_empty()
+                && std::fs::metadata(&path).map(|m| m.len() <= 1_048_576).unwrap_or(false)
+                && std::fs::read_to_string(&path).is_ok_and(|s| !s.is_empty()));
+        if text_like && ext.is_empty() {
+            // Extensionless: text only when it actually reads as UTF-8 text.
+            match std::fs::read_to_string(&path) {
+                Ok(text) => out.push(MessagePreset { name, text, path: String::new(), file: file_str }),
+                Err(_) => out.push(MessagePreset { name, text: String::new(), path: file_str.clone(), file: file_str }),
+            }
+        } else if text_like {
+            let text = std::fs::read_to_string(&path).unwrap_or_default();
+            out.push(MessagePreset { name, text, path: String::new(), file: file_str });
+        } else {
+            out.push(MessagePreset { name, text: String::new(), path: file_str.clone(), file: file_str });
+        }
+    }
+    out.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()));
+    out
+}
+
+/// File presets first; legacy settings presets fill the rest by name.
+/// A settings entry with both text and a path (caption combo) replaces the
+/// same-named file preset so its caption is not lost.
+pub fn merged_presets(file_presets: &[MessagePreset], saved: &[MessagePreset]) -> Vec<MessagePreset> {
+    let mut out: Vec<MessagePreset> = file_presets.to_vec();
+    for preset in saved {
+        let key = preset.name.trim().to_lowercase();
+        if let Some(existing) = out.iter_mut().find(|p| p.name.trim().to_lowercase() == key) {
+            if !preset.text.trim().is_empty() && !preset.path.trim().is_empty() {
+                let file = existing.file.clone();
+                *existing = preset.clone();
+                existing.file = file;
+            }
+        } else {
+            out.push(preset.clone());
+        }
+    }
+    out
+}
+
+/// Filename-safe preset name: path separators and control/Windows-illegal
+/// chars become `-`, whitespace collapses to `-`, leading dots stripped.
+pub fn sanitize_preset_name(name: &str) -> String {
+    let mut out = String::new();
+    let mut last_dash = true; // also strips leading separators/dots
+    for ch in name.trim().chars() {
+        if ch.is_control() || matches!(ch, '/' | '\\' | ':' | '*' | '?' | '"' | '<' | '>' | '|' | '.') {
+            if !last_dash {
+                out.push('-');
+                last_dash = true;
+            }
+        } else if ch.is_whitespace() {
+            if !last_dash {
+                out.push('-');
+                last_dash = true;
+            }
+        } else {
+            out.push(ch);
+            last_dash = false;
+        }
+    }
+    while out.ends_with('-') {
+        out.pop();
+    }
+    out
+}
+
+/// Destination file for saving preset `name`: `<dir>/<sanitized-name>.<ext>`,
+/// ext from the source file or `txt` for text presets.
+pub fn preset_file_destination(
+    dir: &std::path::Path,
+    name: &str,
+    source: Option<&std::path::Path>,
+) -> Option<std::path::PathBuf> {
+    let stem = sanitize_preset_name(name);
+    if stem.is_empty() {
+        return None;
+    }
+    let ext = source
+        .and_then(|p| p.extension())
+        .and_then(|e| e.to_str())
+        .filter(|e| !e.is_empty())
+        .unwrap_or("txt");
+    Some(dir.join(format!("{stem}.{ext}")))
+}
+
+/// `@name` token at the end of the composer text (preset quick-insert), like
+/// `emoji_token_prefix` but for `@` and allowing `-` in names.
+pub fn preset_token_prefix(input: &str) -> Option<String> {
+    let token = input.rsplit(char::is_whitespace).next()?;
+    let rest = token.strip_prefix('@')?;
+    if rest.is_empty()
+        || !rest
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-'))
+    {
+        return None;
+    }
+    Some(rest.to_string())
+}
+
+/// `@name` token ending at `cursor` (byte index) in `text`: returns
+/// `(name-prefix, byte index of '@')`. The `@` must start the token
+/// (preceded by whitespace/start) so emails like `me@x` don’t match.
+pub fn preset_token_at_cursor(text: &str, cursor: usize) -> Option<(String, usize)> {
+    let cursor = cursor.min(text.len());
+    let head = &text[..cursor];
+    // Bare `@` at the cursor opens the full list (empty prefix matches all).
+    if let Some(at) = head.strip_suffix('@').map(|h| h.len()) {
+        if at == 0 || head[..at].chars().next_back().is_some_and(char::is_whitespace) {
+            return Some((String::new(), at));
+        }
+        return None;
+    }
+    let mut start = head.len();
+    for (idx, ch) in head.char_indices().rev() {
+        if ch.is_ascii_alphanumeric() || matches!(ch, '_' | '-') {
+            start = idx;
+        } else {
+            break;
+        }
+    }
+    if start == head.len() || start == 0 {
+        return None;
+    }
+    let at = start - 1;
+    if !head.is_char_boundary(at) || !head[at..].starts_with('@') {
+        return None;
+    }
+    if at > 0 {
+        let prev = head[..at].chars().next_back()?;
+        if !prev.is_whitespace() {
+            return None;
+        }
+    }
+    Some((head[start..].to_string(), at))
+}
+
 /// Best accent-folded match score of a preset's name, text or file path.
 pub fn preset_search_score(preset: &MessagePreset, query: &str) -> Option<i32> {
     let query = query.trim();
@@ -101,6 +277,20 @@ pub fn preset_search_score(preset: &MessagePreset, query: &str) -> Option<i32> {
         .map(|s| s + 120)
         .or_else(|| palette_match_score(&preset.text, query))
         .or_else(|| palette_match_score(&preset.path, query))
+}
+
+/// All presets matching `prefix`, best score first (name tie-break).
+/// An empty prefix matches every preset, sorted by name.
+pub fn preset_matches(presets: &[MessagePreset], prefix: &str) -> Vec<MessagePreset> {
+    let mut scored: Vec<(i32, &MessagePreset)> = presets
+        .iter()
+        .filter_map(|p| preset_search_score(p, prefix).map(|s| (s, p)))
+        .collect();
+    scored.sort_by(|a, b| {
+        b.0.cmp(&a.0)
+            .then_with(|| a.1.name.to_lowercase().cmp(&b.1.name.to_lowercase()))
+    });
+    scored.into_iter().map(|(_, p)| p.clone()).collect()
 }
 
 actions!(
@@ -171,6 +361,7 @@ pub(super) enum LoginTab {
 pub(super) enum SettingsTab {
     Appearance,
     Chat,
+    Presets,
     Privacy,
     About,
 }
@@ -201,6 +392,9 @@ pub(super) enum PaletteFolder {
     Later,
     Messages,
     Presets,
+    FindPhone,
+    FindOa,
+    FriendRequests,
 }
 
 #[derive(Clone)]
@@ -210,8 +404,15 @@ pub(super) enum PaletteAction {
     OpenLaterFolder,
     OpenMessagesFolder,
     OpenPresetsFolder,
+    OpenFindPhoneFolder,
+    OpenFindOaFolder,
+    OpenFriendRequestsFolder,
+    FriendRequestThread(String),
+    FriendRequestEntry(crate::chat::FriendRequestEntry),
+    SearchByPhone(String),
+    SearchByOa(String),
     SavePresetPrompt,
-    UsePreset(usize),
+    UsePreset(String),
     Message {
         thread_id: String,
         message_id: String,
@@ -242,6 +443,79 @@ pub(super) enum PaletteCommand {
     InsertPreset,
     SaveComposerPreset,
     ExportCookie,
+    SendFriendRequest,
+    AcceptFriendRequest,
+    RejectFriendRequest,
+    CancelFriendRequest,
+}
+
+/// Incoming-request ids in this load that were not already surfaced.
+/// Prunes `seen` to ids still pending (so a later re-request notifies again),
+/// then inserts and returns the new ones (list entries first, then
+/// batch-checked statuses).
+pub fn detect_new_incoming_friend_requests(
+    entries: &[crate::chat::FriendRequestEntry],
+    statuses: &[(String, crate::chat::FriendshipStatus)],
+    seen: &mut HashSet<String>,
+) -> Vec<String> {
+    use crate::chat::FriendshipStatus;
+    let mut current: HashSet<String> = HashSet::new();
+    for e in entries {
+        if e.incoming {
+            current.insert(e.user_id.clone());
+        }
+    }
+    for (user_id, status) in statuses {
+        if *status == FriendshipStatus::IncomingPending {
+            current.insert(user_id.clone());
+        }
+    }
+    seen.retain(|id| current.contains(id));
+    let mut out: Vec<String> = Vec::new();
+    for e in entries {
+        if e.incoming && seen.insert(e.user_id.clone()) {
+            out.push(e.user_id.clone());
+        }
+    }
+    for (user_id, status) in statuses {
+        if *status == FriendshipStatus::IncomingPending && seen.insert(user_id.clone()) {
+            out.push(user_id.clone());
+        }
+    }
+    out
+}
+
+/// English label for a friendship status (info panel + palette hints).
+pub fn friendship_status_label(status: crate::chat::FriendshipStatus) -> &'static str {
+    use crate::chat::FriendshipStatus::*;
+    match status {
+        Friend => "Friend",
+        OutgoingPending => "Request sent",
+        IncomingPending => "Incoming request",
+        Stranger => "Not friends",
+        Unknown => "Unknown",
+    }
+}
+
+/// Normalized phone query for the find-by-phone palette folder, when the typed
+/// text is phone-shaped (digits plus `+`, spaces, dashes, dots, parens) and long enough.
+pub fn phone_search_query(raw: &str) -> Option<String> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty()
+        || !trimmed
+            .chars()
+            .all(|c| c.is_ascii_digit() || matches!(c, '+' | ' ' | '-' | '.' | '(' | ')'))
+    {
+        return None;
+    }
+    let normalized = crate::chat::normalize_phone_for_lookup(trimmed);
+    (normalized.len() >= 9).then_some(normalized)
+}
+
+/// Normalized OA id for the find-by-OA palette folder, when the typed text is a numeric id.
+pub fn oa_search_query(raw: &str) -> Option<String> {
+    let normalized = crate::chat::normalize_oa_id(raw);
+    crate::chat::is_valid_numeric_thread_id(&normalized).then_some(normalized)
 }
 
 pub fn step_index(current: usize, delta: isize, min: usize, max_exclusive: usize) -> Option<usize> {
@@ -1009,6 +1283,17 @@ pub struct ZaloGpuiApp {
     message_search_matches: Vec<usize>,
     message_search_current: usize,
     sync_running: bool,
+    /// Last known `/api/friend/reqstatus` per user id (drives info-panel actions).
+    friend_status: HashMap<String, crate::chat::FriendshipStatus>,
+    /// Server friend-request list entries (incoming probe + outgoing), for the folder.
+    friend_request_entries: Vec<crate::chat::FriendRequestEntry>,
+    /// Incoming-request user ids already surfaced as unread + notified this session.
+    friend_request_seen: HashSet<String>,
+    /// File-based presets scanned from `presets/` (refreshed on folder open/save).
+    file_presets: Vec<MessagePreset>,
+    /// `@preset` popup: prefix the selection belongs to (stale = reset to 0).
+    preset_popup_prefix: String,
+    preset_popup_selected: usize,
     phone_sync_running: bool,
     phone_sync_progress: f32,
     phone_sync_status: String,
@@ -1056,6 +1341,7 @@ pub fn run(
     _dev_mode: bool,
     instance_guard: Option<&mut crate::single_instance::InstanceGuard>,
 ) -> anyhow::Result<()> {
+    let _ = std::fs::create_dir_all(preset_dir());
     let settings = AppSettings::load();
     if session.proxy_url.is_none() && !settings.proxy_url.trim().is_empty() {
         let _ = session.set_proxy(Some(&settings.proxy_url));
@@ -1249,6 +1535,30 @@ fn fold_text(input: &str) -> String {
         .flat_map(char::to_lowercase)
         .map(fold_char)
         .collect()
+}
+
+/// Merge search-match ranges with an optional cursor/selection range into
+/// the sorted, non-overlapping form GPUI `StyledText::with_highlights`
+/// requires (out-of-order or overlapping ranges corrupt its run lengths and
+/// panic during text shaping). Search ranges overlapping the selection are
+/// dropped — the selection style wins. Returns `(range, is_selection)`.
+pub fn merge_highlight_ranges(
+    search_ranges: Vec<std::ops::Range<usize>>,
+    selection: Option<std::ops::Range<usize>>,
+) -> Vec<(std::ops::Range<usize>, bool)> {
+    let mut out: Vec<(std::ops::Range<usize>, bool)> = search_ranges
+        .into_iter()
+        .filter(|r| match &selection {
+            Some(sel) => r.end <= sel.start || r.start >= sel.end,
+            None => true,
+        })
+        .map(|r| (r, false))
+        .collect();
+    if let Some(sel) = selection {
+        out.push((sel, true));
+    }
+    out.sort_by_key(|(range, _)| range.start);
+    out
 }
 
 pub fn highlight_ranges(text: &str, query: &str) -> Vec<std::ops::Range<usize>> {
@@ -1656,11 +1966,17 @@ impl ZaloGpuiApp {
             reaction_prompt: None,
             reaction_prompt_index: 0,
             message_search_input,
+            preset_popup_prefix: String::new(),
+            preset_popup_selected: 0,
             message_search_open: false,
             message_search_query: String::new(),
             message_search_matches: Vec::new(),
             message_search_current: 0,
             sync_running: false,
+            friend_status: HashMap::new(),
+            friend_request_entries: Vec::new(),
+            friend_request_seen: HashSet::new(),
+            file_presets: scan_preset_files(&preset_dir()),
             phone_sync_running: false,
             phone_sync_progress: 0.0,
             phone_sync_status: String::new(),
@@ -1720,6 +2036,7 @@ impl ZaloGpuiApp {
         let interceptor_owner = cx.weak_entity();
         let key_interceptor = cx.intercept_keystrokes(move |event, window, cx| {
             let _ = interceptor_owner.update(cx, |this, cx| {
+                this.intercept_preset_tab(event, window, cx);
                 this.intercept_empty_backspace(event, window, cx);
             });
         });
@@ -2568,7 +2885,110 @@ impl ZaloGpuiApp {
         }
     }
 
+    fn copy_viewed_image(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some((key, _)) = self.image_view.as_ref() else {
+            return;
+        };
+        let Some(image) = self.images.get(key) else {
+            self.show_toast("Image is still loading", true, cx);
+            return;
+        };
+        cx.write_to_clipboard(gpui_kit::ClipboardItem::new_image(image));
+        self.close_overlay(window, cx);
+        self.show_toast("Image copied to clipboard", false, cx);
+    }
+
+    fn open_viewed_image_external(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some((key, _)) = self.image_view.as_ref() else {
+            return;
+        };
+        let Some(image) = self.images.get(key).cloned() else {
+            self.show_toast("Image is still loading", true, cx);
+            return;
+        };
+        // Cached images are re-encoded PNGs (see color_image_to_gpui), so the
+        // temp file can always use the .png extension.
+        let path = std::env::temp_dir().join(format!("olaz-image-{}.png", image.id()));
+        if std::fs::write(&path, image.bytes()).is_err() {
+            self.show_toast("Could not save image to a temporary file", true, cx);
+            return;
+        }
+        #[cfg(target_os = "windows")]
+        let spawned = std::process::Command::new("explorer").arg(&path).spawn();
+        #[cfg(target_os = "macos")]
+        let spawned = std::process::Command::new("open").arg(&path).spawn();
+        #[cfg(not(any(target_os = "windows", target_os = "macos")))]
+        let spawned = std::process::Command::new("xdg-open").arg(&path).spawn();
+        match spawned {
+            Ok(_) => {
+                self.close_overlay(window, cx);
+                self.show_toast("Opening image externally…", false, cx);
+            }
+            Err(_) => self.show_toast("Could not open image externally", true, cx),
+        }
+    }
+
     /// Backspace/Delete with an empty composer removes the last pending attachment.
+    /// Tab/↑↓/ctrl-n/p in INSERT drive the `@preset` popup. This must live in
+    /// the interceptor: the input's own Tab binding (IndentInline) swallows
+    /// Tab before the root capture-key handler ever sees it.
+    fn intercept_preset_tab(
+        &mut self,
+        event: &gpui_kit::KeystrokeEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if !self.is_logged_in
+            || self.overlay != Overlay::None
+            || self.composer_vim.mode() != vim::VimMode::Insert
+        {
+            return;
+        }
+        let key = event.keystroke.key.to_ascii_lowercase();
+        let mods = event.keystroke.modifiers;
+        let nav_delta = if key == "down" || (mods.control && key == "n") {
+            Some(1)
+        } else if key == "up" || (mods.control && key == "p") {
+            Some(-1)
+        } else {
+            None
+        };
+        if nav_delta.is_none() && key != "tab" {
+            return;
+        }
+        let composer_focused = self
+            .composer_input
+            .read(cx)
+            .focus_handle(cx)
+            .is_focused(window);
+        if !composer_focused {
+            return;
+        }
+        let (live_value, live_cursor) = {
+            let state = self.composer_input.read(cx);
+            (state.value().to_string(), state.cursor())
+        };
+        let Some((prefix, token_start)) = preset_token_at_cursor(&live_value, live_cursor) else {
+            return;
+        };
+        if let Some(delta) = nav_delta {
+            if !self.preset_popup_matches(&prefix).is_empty() {
+                self.move_preset_popup(&prefix, delta, cx);
+                cx.stop_propagation();
+            }
+            return;
+        }
+        match self.selected_preset_match(&prefix) {
+            Some(preset) => {
+                self.complete_preset_token(preset, token_start, live_cursor, window, cx);
+            }
+            None => {
+                self.show_toast(format!("No preset @{prefix}"), true, cx);
+            }
+        }
+        cx.stop_propagation();
+    }
+
     fn intercept_empty_backspace(
         &mut self,
         event: &gpui_kit::KeystrokeEvent,
@@ -2906,6 +3326,11 @@ impl ZaloGpuiApp {
             }
             previous = Some(msg);
         }
+        // Trailing friend-request card child (not a message) — keep map aligned
+        // with the rendered children so viewport jumps clamp correctly.
+        if self.friend_card_status(thread).is_some() {
+            map.push(None);
+        }
         map
     }
 
@@ -3040,7 +3465,7 @@ impl ZaloGpuiApp {
         let Some(idx) = self.selected_thread_index() else {
             return;
         };
-        let (text, flash) = {
+        let (text, flash, image_request) = {
             let thread = &self.threads[idx];
             match self
                 .cursor_message_index(thread)
@@ -3051,11 +3476,28 @@ impl ZaloGpuiApp {
                     (
                         msg.text.clone(),
                         Some(((message_key(msg), offset), (message_key(msg), offset))),
+                        render::sticker_request(msg).or_else(|| render::photo_request(msg)),
                     )
                 }
-                None => (String::new(), None),
+                None => (String::new(), None, None),
             }
         };
+        // Image messages have no text to yank: copy the image itself instead.
+        if let Some((key, url)) = image_request {
+            if let Some(image) = self.images.get(&key).cloned() {
+                cx.write_to_clipboard(gpui_kit::ClipboardItem::new_image(&image));
+                if let Some((anchor, cursor)) = flash {
+                    self.start_copy_flash(anchor, cursor);
+                }
+                self.show_toast("Image copied to clipboard", false, cx);
+                return;
+            }
+            if text.trim().is_empty() {
+                self.ensure_image(key, url);
+                self.show_toast("Image is still loading — press y again", false, cx);
+                return;
+            }
+        }
         if text.trim().is_empty() {
             return;
         }
@@ -3465,6 +3907,129 @@ impl ZaloGpuiApp {
         match event {
             GuiEvent::StatusUpdate(message) => {
                 self.status_msg = message;
+            }
+            GuiEvent::UserLookupFinished {
+                user_id,
+                message,
+                friendship,
+            } => {
+                if let Some(status) = friendship {
+                    self.friend_status.insert(user_id.clone(), status);
+                }
+                self.show_toast(message, false, cx);
+                // Open the conversation when this contact already has one.
+                let oa_id = format!("oa_{user_id}");
+                let existing = self
+                    .threads
+                    .iter()
+                    .find(|t| t.id == user_id || t.id == oa_id)
+                    .map(|t| t.id.clone());
+                if existing.is_some() {
+                    self.pending_open_thread = existing;
+                }
+            }
+            GuiEvent::FriendshipStatusLoaded { user_id, status } => {
+                self.friend_status.insert(user_id, status);
+            }
+            GuiEvent::FriendRequestsLoaded { entries, statuses } => {
+                use crate::chat::FriendshipStatus;
+                let new_ids = detect_new_incoming_friend_requests(
+                    &entries,
+                    &statuses,
+                    &mut self.friend_request_seen,
+                );
+                let mut new_names: Vec<String> = Vec::new();
+                let mut banners: Vec<(String, String, String)> = Vec::new();
+                for user_id in &new_ids {
+                    let entry = entries.iter().find(|e| &e.user_id == user_id);
+                    let synthetic = format!("friend-request:{user_id}");
+                    let (name, preview) = match entry {
+                        Some(entry) => {
+                            let idx = self.ensure_friend_thread_stub(entry);
+                            let preview = if entry.message.is_empty() {
+                                "sent you a friend request".to_string()
+                            } else {
+                                format!("Friend request · {}", entry.message)
+                            };
+                            let thread = &mut self.threads[idx];
+                            if thread.messages.is_empty() {
+                                thread.preview = preview.clone();
+                            }
+                            thread.unread.unread_ids.insert(synthetic);
+                            thread.unread.marked_unread = true;
+                            thread.presentation.is_friend = Some(false);
+                            (entry.display_name.clone(), preview)
+                        }
+                        None => {
+                            let Some(thread) =
+                                self.threads.iter_mut().find(|t| &t.id == user_id)
+                            else {
+                                continue;
+                            };
+                            thread.unread.unread_ids.insert(synthetic);
+                            thread.unread.marked_unread = true;
+                            (thread.name.clone(), "sent you a friend request".to_string())
+                        }
+                    };
+                    self.friend_status
+                        .insert(user_id.clone(), FriendshipStatus::IncomingPending);
+                    new_names.push(name.clone());
+                    banners.push((user_id.clone(), name, preview));
+                }
+                self.friend_request_entries = entries;
+                for (user_id, status) in statuses {
+                    self.friend_status.insert(user_id, status);
+                }
+                if !new_names.is_empty() {
+                    let label = if new_names.len() == 1 {
+                        format!("New friend request from {}", new_names[0])
+                    } else {
+                        format!("{} new friend requests", new_names.len())
+                    };
+                    self.show_toast(label, false, cx);
+                    if self.settings.enable_notifications {
+                        let mut posted = false;
+                        for (tid, name, preview) in banners.iter().take(3) {
+                            let viewing = self.window_active
+                                && self.selected_thread_id.as_deref() == Some(tid.as_str());
+                            if viewing {
+                                continue;
+                            }
+                            let (title, body) = chat_notification_banner(name, preview, 1);
+                            self.post_chat_notification(cx, tid, "", &title, &body);
+                            posted = true;
+                        }
+                        #[cfg(not(target_os = "windows"))]
+                        if posted && self.settings.play_notification_sound {
+                            crate::os_notify::play_notification_sound();
+                        }
+                    }
+                    cx.notify();
+                }
+            }
+            GuiEvent::FriendRequestFinished {
+                user_id,
+                status,
+                message,
+                is_error,
+            } => {
+                if let Some(status) = status {
+                    self.friend_status.insert(user_id.clone(), status);
+                }
+                if !is_error {
+                    self.friend_request_entries.retain(|e| e.user_id != user_id);
+                    self.friend_request_seen.remove(&user_id);
+                    if let Some(thread) = self.threads.iter_mut().find(|t| t.id == user_id) {
+                        thread
+                            .unread
+                            .unread_ids
+                            .retain(|id| *id != format!("friend-request:{user_id}"));
+                        if thread.unread.unread_ids.is_empty() {
+                            thread.unread.marked_unread = false;
+                        }
+                    }
+                }
+                self.show_toast(message, is_error, cx);
             }
             GuiEvent::QrReady {
                 qr_login: _,
@@ -4532,6 +5097,9 @@ impl ZaloGpuiApp {
             self.prev_focus = window.focused(cx);
         }
         self.overlay = overlay;
+        if overlay == Overlay::Settings {
+            self.refresh_file_presets();
+        }
         cx.notify();
     }
 
@@ -4556,12 +5124,21 @@ impl ZaloGpuiApp {
         cx.notify();
     }
 
+    fn refresh_file_presets(&mut self) {
+        self.file_presets = scan_preset_files(&preset_dir());
+    }
+
+    fn merged_presets(&self) -> Vec<MessagePreset> {
+        merged_presets(&self.file_presets, &self.settings.message_presets)
+    }
+
     fn open_presets_folder(
         &mut self,
         save_mode: bool,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        self.refresh_file_presets();
         if self.overlay != Overlay::Palette {
             if self.overlay == Overlay::None {
                 self.prev_focus = window.focused(cx);
@@ -4605,8 +5182,13 @@ impl ZaloGpuiApp {
         cx.notify();
     }
 
-    fn use_preset(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(preset) = self.settings.message_presets.get(index).cloned() else {
+    fn use_preset(&mut self, name: &str, window: &mut Window, cx: &mut Context<Self>) {
+        self.refresh_file_presets();
+        let Some(preset) = self
+            .merged_presets()
+            .into_iter()
+            .find(|p| p.name.trim().eq_ignore_ascii_case(name.trim()))
+        else {
             return;
         };
         let path = preset.path.trim().to_string();
@@ -4625,6 +5207,101 @@ impl ZaloGpuiApp {
         } else {
             self.focus_composer_input(window, cx);
         }
+        self.status_msg = format!("Preset: {}", preset.name);
+        cx.notify();
+    }
+
+    /// Popup selection for `prefix`: the stored index only applies while the
+    /// prefix is unchanged, otherwise the top match is preselected.
+    fn preset_popup_selected_index(&self, prefix: &str, len: usize) -> usize {
+        if len == 0 {
+            0
+        } else if self.preset_popup_prefix == prefix {
+            self.preset_popup_selected.min(len - 1)
+        } else {
+            0
+        }
+    }
+
+    fn preset_popup_matches(&mut self, prefix: &str) -> Vec<MessagePreset> {
+        self.refresh_file_presets();
+        preset_matches(&self.merged_presets(), prefix)
+    }
+
+    fn move_preset_popup(&mut self, prefix: &str, delta: isize, cx: &mut Context<Self>) {
+        let matches = self.preset_popup_matches(prefix);
+        if matches.is_empty() {
+            return;
+        }
+        let current = self.preset_popup_selected_index(prefix, matches.len());
+        self.preset_popup_prefix = prefix.to_string();
+        self.preset_popup_selected =
+            step_index(current, delta, 0, matches.len()).unwrap_or(current);
+        cx.notify();
+    }
+
+    /// The popup-selected preset for `prefix` (Tab acceptance).
+    fn selected_preset_match(&mut self, prefix: &str) -> Option<MessagePreset> {
+        let matches = self.preset_popup_matches(prefix);
+        let index = self.preset_popup_selected_index(prefix, matches.len());
+        matches.into_iter().nth(index)
+    }
+
+    /// Open the `presets/` folder in the OS file manager (Settings → Presets).
+    fn open_preset_dir(&mut self, cx: &mut Context<Self>) {
+        let dir = preset_dir();
+        let _ = std::fs::create_dir_all(&dir);
+        let path = std::env::current_dir()
+            .unwrap_or_default()
+            .join(&dir);
+        #[cfg(target_os = "windows")]
+        let spawned = std::process::Command::new("explorer").arg(&path).spawn();
+        #[cfg(target_os = "macos")]
+        let spawned = std::process::Command::new("open").arg(&path).spawn();
+        #[cfg(not(any(target_os = "windows", target_os = "macos")))]
+        let spawned = std::process::Command::new("xdg-open").arg(&path).spawn();
+        match spawned {
+            Ok(_) => self.show_toast("Opening presets folder…", false, cx),
+            Err(_) => {
+                self.show_toast(format!("Could not open presets folder: {}", path.display()), true, cx)
+            }
+        }
+    }
+
+    /// Complete an `@prefix` token (byte range `start..cursor` in the live
+    /// composer value): text presets expand in place; file/image presets
+    /// queue as an attachment and the token is removed (their caption text,
+    /// if any, replaces it).
+    fn complete_preset_token(
+        &mut self,
+        preset: MessagePreset,
+        start: usize,
+        cursor: usize,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let start = start.min(cursor);
+        let end = cursor;
+        let path = preset.path.trim().to_string();
+        let replacement = if path.is_empty() {
+            preset.text.clone()
+        } else {
+            let file = std::path::PathBuf::from(&path);
+            if file.exists() && self.queue_attachment_paths(vec![file], cx) > 0 {
+                self.ensure_attachment_labels();
+            }
+            preset.text.clone()
+        };
+        let next = self.composer_input.update(cx, |state, cx| {
+            state.set_selected_range(start..end, cx);
+            state.replace(replacement, window, cx);
+            state.value().to_string()
+        });
+        self.composer_text = next;
+        self.preset_popup_prefix.clear();
+        self.preset_popup_selected = 0;
+        self.focus_composer_input(window, cx);
+        self.schedule_draft_save(cx);
         self.status_msg = format!("Preset: {}", preset.name);
         cx.notify();
     }
@@ -4659,11 +5336,16 @@ impl ZaloGpuiApp {
         }
         let preset = MessagePreset {
             name: name.to_string(),
-            text,
-            path,
+            text: text.clone(),
+            path: path.clone(),
+            file: String::new(),
         };
         let replaced = upsert_preset(&mut self.settings.message_presets, preset);
         self.settings.save();
+        // Also persist as a file under presets/ so it can be edited with any editor.
+        let file_saved = self.write_preset_file(name, &text, &path);
+        self.refresh_file_presets();
+        let _ = file_saved;
         self.palette_save_preset = false;
         self.palette_folder = PaletteFolder::Presets;
         self.palette_query.clear();
@@ -4682,12 +5364,52 @@ impl ZaloGpuiApp {
         true
     }
 
-    fn delete_preset(&mut self, index: usize, cx: &mut Context<Self>) {
-        if index >= self.settings.message_presets.len() {
-            return;
+    /// Write the preset content as a file in `presets/` (copy for attachments,
+    /// text bytes for text presets). Returns true on success.
+    fn write_preset_file(&mut self, name: &str, text: &str, path: &str) -> bool {
+        let dir = preset_dir();
+        if std::fs::create_dir_all(&dir).is_err() {
+            return false;
         }
-        let removed = self.settings.message_presets.remove(index);
+        let source = (!path.trim().is_empty()).then(|| std::path::PathBuf::from(path.trim()));
+        let Some(dest) = preset_file_destination(&dir, name, source.as_deref()) else {
+            return false;
+        };
+        let result = match &source {
+            Some(src) => {
+                if dest == *src {
+                    true
+                } else {
+                    std::fs::copy(src, &dest).is_ok()
+                }
+            }
+            None => std::fs::write(&dest, text).is_ok(),
+        };
+        result
+    }
+
+    fn delete_preset(&mut self, name: &str, cx: &mut Context<Self>) {
+        self.refresh_file_presets();
+        let merged = self.merged_presets();
+        let Some(removed) = merged
+            .into_iter()
+            .find(|p| p.name.trim().eq_ignore_ascii_case(name.trim()))
+        else {
+            return;
+        };
+        if !removed.file.trim().is_empty() {
+            let _ = std::fs::remove_file(removed.file.trim());
+        }
+        if let Some(pos) = self
+            .settings
+            .message_presets
+            .iter()
+            .position(|p| p.name.trim().eq_ignore_ascii_case(name.trim()))
+        {
+            self.settings.message_presets.remove(pos);
+        }
         self.settings.save();
+        self.refresh_file_presets();
         let count = self.palette_items().len();
         if count == 0 {
             self.palette_selected = 0;
@@ -4753,7 +5475,116 @@ impl ZaloGpuiApp {
         self.info_open = !self.info_open;
         self.settings.info_drawer_open = self.info_open;
         self.settings.save();
+        if self.info_open {
+            if let Some(idx) = self.selected_thread_index() {
+                let thread = &self.threads[idx];
+                if Self::can_manage_friendship(thread)
+                    && !self.friend_status.contains_key(&thread.id)
+                {
+                    let user_id = thread.id.clone();
+                    self.check_friendship(&user_id, cx);
+                }
+            }
+        }
         cx.notify();
+    }
+
+    /// Pending status worth showing as an in-conversation card (incoming/outgoing).
+    fn friend_card_status(&self, thread: &Thread) -> Option<crate::chat::FriendshipStatus> {
+        if !Self::can_manage_friendship(thread) {
+            return None;
+        }
+        match self.friend_status.get(&thread.id) {
+            Some(s @ (crate::chat::FriendshipStatus::IncomingPending | crate::chat::FriendshipStatus::OutgoingPending)) => Some(*s),
+            _ => None,
+        }
+    }
+
+    /// Friend requests only apply to a 1-1 thread with a regular user (never groups/OA/system).
+    fn can_manage_friendship(thread: &Thread) -> bool {
+        !thread.is_group
+            && !thread.id.is_empty()
+            && !crate::chat::is_system_or_oa_thread(&thread.id, &thread.name)
+    }
+
+    fn check_friendship(&mut self, user_id: &str, cx: &mut Context<Self>) {
+        if self.is_logged_in {
+            let _ = Self::send_cmd(WorkerCmd::CheckFriendship {
+                user_id: user_id.to_string(),
+            });
+        }
+        let _ = cx;
+    }
+
+    /// Threads worth reviewing for a friend request: known pending ones first,
+    /// then any 1-1 non-friend conversation (status is checked on open).
+    fn friend_request_candidate_indices(&self) -> Vec<usize> {
+        let mut pending: Vec<usize> = Vec::new();
+        let mut others: Vec<usize> = Vec::new();
+        for idx in self.visible_thread_indices() {
+            let thread = &self.threads[idx];
+            if !Self::can_manage_friendship(thread) {
+                continue;
+            }
+            match self.friend_status.get(&thread.id) {
+                Some(
+                    crate::chat::FriendshipStatus::IncomingPending
+                    | crate::chat::FriendshipStatus::OutgoingPending,
+                ) => pending.push(idx),
+                Some(crate::chat::FriendshipStatus::Friend) => {}
+                _ if thread.presentation.is_friend == Some(true) => {}
+                _ => others.push(idx),
+            }
+        }
+        pending.extend(others);
+        pending
+    }
+
+    /// Return the index of `entry`'s thread, materializing a local stub
+    /// conversation when the requester has none yet.
+    fn ensure_friend_thread_stub(&mut self, entry: &crate::chat::FriendRequestEntry) -> usize {
+        if let Some(idx) = self.threads.iter().position(|t| t.id == entry.user_id) {
+            return idx;
+        }
+        self.threads.push(Thread {
+            id: entry.user_id.clone(),
+            name: entry.display_name.clone(),
+            avatar: (!entry.avatar.is_empty()).then(|| entry.avatar.clone()),
+            ..Default::default()
+        });
+        self.threads.len() - 1
+    }
+
+    fn friend_request_selected(
+        &mut self,
+        action: crate::chat::FriendRequestAction,
+        cx: &mut Context<Self>,
+    ) {
+        use crate::chat::FriendRequestAction::*;
+        let Some(idx) = self.selected_thread_index() else {
+            self.show_toast("No conversation selected", true, cx);
+            return;
+        };
+        let thread = &self.threads[idx];
+        if !Self::can_manage_friendship(thread) {
+            self.show_toast("Friend requests are only for individual contacts", true, cx);
+            return;
+        }
+        let label = match action {
+            Send => "Sending friend request…",
+            Accept => "Accepting friend request…",
+            Reject => "Rejecting friend request…",
+            Undo => "Cancelling friend request…",
+        };
+        if Self::send_cmd(WorkerCmd::FriendRequest {
+            action,
+            user_id: thread.id.clone(),
+            msg: String::new(),
+        }) {
+            self.show_toast(label, false, cx);
+        } else {
+            self.show_toast("Could not start the friend request", true, cx);
+        }
     }
 
     fn toggle_theme(&mut self, cx: &mut Context<Self>) {
@@ -5190,16 +6021,21 @@ impl ZaloGpuiApp {
             if self.palette_save_preset {
                 return Vec::new();
             }
-            for (index, preset) in self.settings.message_presets.iter().enumerate() {
+            for preset in self.merged_presets().iter() {
                 let Some(score) = preset_search_score(preset, query) else {
                     continue;
+                };
+                let hint = if preset.file.is_empty() {
+                    preset.hint()
+                } else {
+                    format!("{} · @{}", preset.hint(), preset.name)
                 };
                 items.push((
                     if query.is_empty() { 1200 } else { score },
                     PaletteItem {
                         title: preset.name.clone(),
-                        hint: preset.hint(),
-                        action: PaletteAction::UsePreset(index),
+                        hint,
+                        action: PaletteAction::UsePreset(preset.name.clone()),
                         avatar_url: None,
                         avatar_label: String::new(),
                         avatar_key: String::new(),
@@ -5227,6 +6063,41 @@ impl ZaloGpuiApp {
             return items.into_iter().map(|(_, item)| item).take(60).collect();
         }
 
+        if matches!(
+            self.palette_folder,
+            PaletteFolder::FindPhone | PaletteFolder::FindOa
+        ) && !commands_only
+        {
+            let found = match self.palette_folder {
+                PaletteFolder::FindPhone => phone_search_query(query).map(|q| {
+                    (
+                        format!("Search by phone {q}"),
+                        "look up Zalo user".to_string(),
+                        PaletteAction::SearchByPhone(q),
+                    )
+                }),
+                _ => oa_search_query(query).map(|q| {
+                    (
+                        format!("Search OA id {q}"),
+                        "look up Official Account".to_string(),
+                        PaletteAction::SearchByOa(q),
+                    )
+                }),
+            };
+            return found
+                .map(|(title, hint, action)| PaletteItem {
+                    title,
+                    hint,
+                    action,
+                    avatar_url: None,
+                    avatar_label: String::new(),
+                    avatar_key: String::new(),
+                    unread: None,
+                })
+                .into_iter()
+                .collect();
+        }
+
         if self.palette_folder == PaletteFolder::Messages && !commands_only {
             if query.is_empty() {
                 return Vec::new();
@@ -5237,11 +6108,77 @@ impl ZaloGpuiApp {
                 .map(|(_, item)| item)
                 .collect();
         }
+        if self.palette_folder == PaletteFolder::FriendRequests && !commands_only {
+            // Server list entries first (incoming, then outgoing as fetched).
+            for entry in &self.friend_request_entries {
+                let score = if query.is_empty() {
+                    Some(1300)
+                } else {
+                    palette_match_score(&entry.display_name, query).map(|s| s + 120)
+                };
+                let Some(score) = score else { continue };
+                let direction = if entry.incoming {
+                    "Incoming request"
+                } else {
+                    "Request sent"
+                };
+                let hint = if entry.message.is_empty() {
+                    direction.to_string()
+                } else {
+                    format!("{direction} · {}", entry.message)
+                };
+                items.push((
+                    score,
+                    PaletteItem {
+                        title: thread_display_name(false, &entry.display_name),
+                        hint,
+                        action: PaletteAction::FriendRequestEntry(entry.clone()),
+                        avatar_url: (!entry.avatar.is_empty()).then(|| entry.avatar.clone()),
+                        avatar_label: entry.display_name.clone(),
+                        avatar_key: entry.user_id.clone(),
+                        unread: None,
+                    },
+                ));
+            }
+            for idx in self.friend_request_candidate_indices() {
+                let thread = &self.threads[idx];
+                let hint = match self.friend_status.get(&thread.id) {
+                    Some(status) => friendship_status_label(*status).to_string(),
+                    None => "check / manage friend request".to_string(),
+                };
+                let score = if query.is_empty() {
+                    Some(1200)
+                } else {
+                    palette_match_score(&thread.name, query).map(|s| s + 120)
+                };
+                let Some(score) = score else { continue };
+                items.push((
+                    score,
+                    PaletteItem {
+                        title: thread_display_name(thread.is_group, &thread.name),
+                        hint,
+                        action: PaletteAction::FriendRequestThread(thread.id.clone()),
+                        avatar_url: thread.avatar.clone(),
+                        avatar_label: thread.name.clone(),
+                        avatar_key: thread.id.clone(),
+                        unread: None,
+                    },
+                ));
+            }
+            items.sort_by_key(|a| std::cmp::Reverse(a.0));
+            return items.into_iter().map(|(_, item)| item).take(60).collect();
+        }
+
         if self.palette_folder != PaletteFolder::None && !commands_only {
             let indices = match self.palette_folder {
                 PaletteFolder::Pinned => self.pinned_thread_indices(),
                 PaletteFolder::Later => self.later_thread_indices(),
-                PaletteFolder::None | PaletteFolder::Messages | PaletteFolder::Presets => Vec::new(),
+                PaletteFolder::None
+                | PaletteFolder::Messages
+                | PaletteFolder::Presets
+                | PaletteFolder::FindPhone
+                | PaletteFolder::FindOa
+                | PaletteFolder::FriendRequests => Vec::new(),
             };
             let numbered = self.palette_folder == PaletteFolder::Pinned;
             for (pos, idx) in indices.into_iter().enumerate() {
@@ -5344,7 +6281,22 @@ impl ZaloGpuiApp {
             (
                 PaletteAction::OpenPresetsFolder,
                 "▸ presets",
-                format!("{} saved", self.settings.message_presets.len()),
+                format!("{} saved", self.merged_presets().len()),
+            ),
+            (
+                PaletteAction::OpenFindPhoneFolder,
+                "▸ find by phone",
+                "look up a Zalo user".to_string(),
+            ),
+            (
+                PaletteAction::OpenFindOaFolder,
+                "▸ find OA",
+                "look up by OA id".to_string(),
+            ),
+            (
+                PaletteAction::OpenFriendRequestsFolder,
+                "▸ friend requests",
+                format!("{} to review", self.friend_request_candidate_indices().len()),
             ),
         ];
         for (action, title, hint) in folders {
@@ -5475,6 +6427,26 @@ impl ZaloGpuiApp {
                 "Export cookie JSON for zca-js".to_string(),
                 "",
             ),
+            (
+                PaletteCommand::SendFriendRequest,
+                "Send friend request to this conversation".to_string(),
+                "",
+            ),
+            (
+                PaletteCommand::AcceptFriendRequest,
+                "Accept friend request from this conversation".to_string(),
+                "",
+            ),
+            (
+                PaletteCommand::RejectFriendRequest,
+                "Reject friend request from this conversation".to_string(),
+                "",
+            ),
+            (
+                PaletteCommand::CancelFriendRequest,
+                "Cancel sent friend request to this conversation".to_string(),
+                "",
+            ),
         ];
         for (command, title, hint) in commands {
             let score = if query.is_empty() {
@@ -5510,12 +6482,20 @@ impl ZaloGpuiApp {
         if let PaletteAction::OpenPinnedFolder
         | PaletteAction::OpenLaterFolder
         | PaletteAction::OpenMessagesFolder
-        | PaletteAction::OpenPresetsFolder = action
+        | PaletteAction::OpenPresetsFolder
+        | PaletteAction::OpenFindPhoneFolder
+        | PaletteAction::OpenFindOaFolder
+        | PaletteAction::OpenFriendRequestsFolder = action
         {
+            let opening_friend_requests =
+                matches!(action, PaletteAction::OpenFriendRequestsFolder);
             self.palette_folder = match action {
                 PaletteAction::OpenPinnedFolder => PaletteFolder::Pinned,
                 PaletteAction::OpenLaterFolder => PaletteFolder::Later,
                 PaletteAction::OpenPresetsFolder => PaletteFolder::Presets,
+                PaletteAction::OpenFindPhoneFolder => PaletteFolder::FindPhone,
+                PaletteAction::OpenFindOaFolder => PaletteFolder::FindOa,
+                PaletteAction::OpenFriendRequestsFolder => PaletteFolder::FriendRequests,
                 _ => PaletteFolder::Messages,
             };
             self.palette_save_preset = false;
@@ -5527,6 +6507,15 @@ impl ZaloGpuiApp {
                 state.set_value("", window, cx);
                 state.focus(window, cx);
             });
+            if opening_friend_requests && self.is_logged_in {
+                let candidate_ids: Vec<String> = self
+                    .friend_request_candidate_indices()
+                    .iter()
+                    .take(30)
+                    .map(|&idx| self.threads[idx].id.clone())
+                    .collect();
+                let _ = Self::send_cmd(WorkerCmd::LoadFriendRequests { candidate_ids });
+            }
             cx.notify();
             return;
         }
@@ -5571,8 +6560,48 @@ impl ZaloGpuiApp {
             | PaletteAction::OpenLaterFolder
             | PaletteAction::OpenMessagesFolder
             | PaletteAction::OpenPresetsFolder
+            | PaletteAction::OpenFindPhoneFolder
+            | PaletteAction::OpenFindOaFolder
+            | PaletteAction::OpenFriendRequestsFolder
             | PaletteAction::SavePresetPrompt => {}
-            PaletteAction::UsePreset(index) => self.use_preset(index, window, cx),
+            PaletteAction::FriendRequestThread(id) => {
+                self.record_jump();
+                self.select_thread_by_id(&id, window, cx, FocusTarget::Chat, false);
+                if !self.info_open {
+                    self.info_open = true;
+                    self.settings.info_drawer_open = true;
+                    self.settings.save();
+                }
+                self.check_friendship(&id, cx);
+            }
+            PaletteAction::FriendRequestEntry(entry) => {
+                self.record_jump();
+                // No conversation yet: materialize a local stub thread so the
+                // info panel (status + accept/reject/cancel) works for this peer.
+                self.ensure_friend_thread_stub(&entry);
+                self.friend_status.insert(
+                    entry.user_id.clone(),
+                    if entry.incoming {
+                        crate::chat::FriendshipStatus::IncomingPending
+                    } else {
+                        crate::chat::FriendshipStatus::OutgoingPending
+                    },
+                );
+                self.select_thread_by_id(&entry.user_id, window, cx, FocusTarget::Chat, false);
+                if !self.info_open {
+                    self.info_open = true;
+                    self.settings.info_drawer_open = true;
+                    self.settings.save();
+                }
+                self.check_friendship(&entry.user_id.clone(), cx);
+            }
+            PaletteAction::SearchByPhone(phone) => {
+                self.start_user_search(WorkerCmd::SearchByPhone { phone }, cx)
+            }
+            PaletteAction::SearchByOa(oa_id) => {
+                self.start_user_search(WorkerCmd::SearchByOa { oa_id }, cx)
+            }
+            PaletteAction::UsePreset(name) => self.use_preset(&name, window, cx),
             PaletteAction::Thread(id) => {
                 self.record_jump();
                 self.select_thread_by_id(&id, window, cx, FocusTarget::Chat, false)
@@ -5615,7 +6644,35 @@ impl ZaloGpuiApp {
                     self.open_presets_folder(true, window, cx);
                 }
                 PaletteCommand::ExportCookie => self.export_cookie(cx),
+                PaletteCommand::SendFriendRequest => self.friend_request_selected(
+                    crate::chat::FriendRequestAction::Send,
+                    cx,
+                ),
+                PaletteCommand::AcceptFriendRequest => self.friend_request_selected(
+                    crate::chat::FriendRequestAction::Accept,
+                    cx,
+                ),
+                PaletteCommand::RejectFriendRequest => self.friend_request_selected(
+                    crate::chat::FriendRequestAction::Reject,
+                    cx,
+                ),
+                PaletteCommand::CancelFriendRequest => self.friend_request_selected(
+                    crate::chat::FriendRequestAction::Undo,
+                    cx,
+                ),
             },
+        }
+    }
+
+    fn start_user_search(&mut self, cmd: WorkerCmd, cx: &mut Context<Self>) {
+        if !self.is_logged_in {
+            self.show_toast("Not logged in", true, cx);
+            return;
+        }
+        if Self::send_cmd(cmd) {
+            self.show_toast("Searching Zalo…", false, cx);
+        } else {
+            self.show_toast("Could not start the search", true, cx);
         }
     }
 
@@ -5743,10 +6800,10 @@ impl ZaloGpuiApp {
                         && !self.palette_save_preset =>
                     {
                         let items = self.palette_items();
-                        if let Some(PaletteAction::UsePreset(index)) =
+                        if let Some(PaletteAction::UsePreset(name)) =
                             items.get(self.palette_selected).map(|item| item.action.clone())
                         {
-                            self.delete_preset(index, cx);
+                            self.delete_preset(&name, cx);
                         } else {
                             self.show_toast("Select a preset to delete", false, cx);
                         }
@@ -5819,11 +6876,17 @@ impl ZaloGpuiApp {
                         true
                     }
                     "3" => {
-                        self.settings_tab = SettingsTab::Privacy;
+                        self.settings_tab = SettingsTab::Presets;
+                        self.refresh_file_presets();
                         cx.notify();
                         true
                     }
                     "4" => {
+                        self.settings_tab = SettingsTab::Privacy;
+                        cx.notify();
+                        true
+                    }
+                    "5" => {
                         self.settings_tab = SettingsTab::About;
                         cx.notify();
                         true
@@ -5843,10 +6906,14 @@ impl ZaloGpuiApp {
                 return;
             }
             Overlay::Image => {
-                if key == "escape" || key == "q" {
-                    self.close_overlay(window, cx);
-                    cx.stop_propagation();
+                match key {
+                    "escape" | "q" => self.close_overlay(window, cx),
+                    "y" => self.copy_viewed_image(window, cx),
+                    "o" => self.open_viewed_image_external(window, cx),
+                    "c" if mods.platform || mods.control => self.copy_viewed_image(window, cx),
+                    _ => {}
                 }
+                cx.stop_propagation();
                 return;
             }
             Overlay::None => {}
@@ -5988,7 +7055,36 @@ impl ZaloGpuiApp {
                 if key != "escape" {
                     self.pending_double_esc = false;
                 }
-                if key == "tab" {
+                let nav_delta = if key == "down" || (mods.control && key == "n") {
+                    Some(1)
+                } else if key == "up" || (mods.control && key == "p") {
+                    Some(-1)
+                } else {
+                    None
+                };
+                if key == "tab" || nav_delta.is_some() {
+                    // Read the live textarea value/cursor (not the mirrored
+                    // composer_text, which can lag the actual input state).
+                    let (live_value, live_cursor) = {
+                        let state = self.composer_input.read(cx);
+                        (state.value().to_string(), state.cursor())
+                    };
+                    if let Some((prefix, token_start)) =
+                        preset_token_at_cursor(&live_value, live_cursor)
+                    {
+                        if let Some(delta) = nav_delta {
+                            if !self.preset_popup_matches(&prefix).is_empty() {
+                                self.move_preset_popup(&prefix, delta, cx);
+                                cx.stop_propagation();
+                            }
+                            return;
+                        }
+                        if let Some(preset) = self.selected_preset_match(&prefix) {
+                            self.complete_preset_token(preset, token_start, live_cursor, window, cx);
+                        }
+                        cx.stop_propagation();
+                        return;
+                    }
                     if let Some(prefix) = emoji_token_prefix(&self.composer_text) {
                         let matches = emoji_completions(&prefix);
                         if let Some((code, glyph)) = matches.first().copied() {

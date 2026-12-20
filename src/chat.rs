@@ -11162,6 +11162,28 @@ pub enum FriendshipStatus {
     Stranger,
 }
 
+/// A friend-request mutation the GUI/CLI can ask the worker to perform.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FriendRequestAction {
+    Send,
+    Accept,
+    Reject,
+    Undo,
+}
+
+impl FriendRequestAction {
+    /// Whether this action makes sense for `status` (gate before calling the server,
+    /// so an explicit UI command cannot fire e.g. accept on a stranger).
+    pub fn allows(self, status: FriendshipStatus) -> bool {
+        match (self, status) {
+            (Self::Send, FriendshipStatus::Stranger) => true,
+            (Self::Accept | Self::Reject, FriendshipStatus::IncomingPending) => true,
+            (Self::Undo, FriendshipStatus::OutgoingPending) => true,
+            _ => false,
+        }
+    }
+}
+
 /// Parse `/api/friend/reqstatus` (`cmd 11430`) JSON into `FriendshipStatus`
 /// (`compact-app-pc.js:8351970`: `is_friend`, `is_requested` = I requested you, `is_requesting` = you requested me).
 pub fn parse_friendship_status_response(resp: &Value) -> FriendshipStatus {
@@ -11370,6 +11392,20 @@ pub async fn get_user_online_status(s: &Session, uid: &str) -> Result<(bool, Str
     Ok((false, format!("Truy cập {days} ngày trước")))
 }
 
+/// Bail when a friend-request response carries a non-zero `error_code`.
+fn friend_request_check(dec: &Value, op: &str) -> Result<()> {
+    if let Some(code) = dec.get("error_code").and_then(Value::as_i64) {
+        if code != 0 {
+            let err_msg = dec
+                .get("error_message")
+                .and_then(Value::as_str)
+                .unwrap_or("unknown");
+            anyhow::bail!("{op} error {code}: {err_msg}");
+        }
+    }
+    Ok(())
+}
+
 /// Send a friend request to a target user (`/api/friend/sendreq`, cmd `11424`).
 pub async fn send_friend_request(s: &Session, to_id: &str, msg: &str) -> Result<Value> {
     if s.login.is_none() {
@@ -11395,15 +11431,7 @@ pub async fn send_friend_request(s: &Session, to_id: &str, msg: &str) -> Result<
     );
     let resp = s.post_form(&url, format!("params={enc}")).await?;
     let dec = s.maybe_decrypt(resp, s.session_key_bytes()).await;
-    if let Some(code) = dec.get("error_code").and_then(Value::as_i64) {
-        if code != 0 {
-            let err_msg = dec
-                .get("error_message")
-                .and_then(Value::as_str)
-                .unwrap_or("unknown");
-            anyhow::bail!("sendreq error {code}: {err_msg}");
-        }
-    }
+    friend_request_check(&dec, "sendreq")?;
     Ok(dec)
 }
 
@@ -11426,15 +11454,7 @@ pub async fn accept_friend_request(s: &Session, fid: &str) -> Result<Value> {
     );
     let resp = s.post_form(&url, format!("params={enc}")).await?;
     let dec = s.maybe_decrypt(resp, s.session_key_bytes()).await;
-    if let Some(code) = dec.get("error_code").and_then(Value::as_i64) {
-        if code != 0 {
-            let err_msg = dec
-                .get("error_message")
-                .and_then(Value::as_str)
-                .unwrap_or("unknown");
-            anyhow::bail!("accept error {code}: {err_msg}");
-        }
-    }
+    friend_request_check(&dec, "accept")?;
     Ok(dec)
 }
 
@@ -11456,7 +11476,9 @@ pub async fn undo_friend_request(s: &Session, fid: &str) -> Result<Value> {
         s.common_params()
     );
     let resp = s.post_form(&url, format!("params={enc}")).await?;
-    Ok(s.maybe_decrypt(resp, s.session_key_bytes()).await)
+    let dec = s.maybe_decrypt(resp, s.session_key_bytes()).await;
+    friend_request_check(&dec, "undo")?;
+    Ok(dec)
 }
 
 /// Reject a pending incoming friend request (`/api/friend/reject`, cmd `11428`).
@@ -11477,7 +11499,111 @@ pub async fn reject_friend_request(s: &Session, fid: &str) -> Result<Value> {
         s.common_params()
     );
     let resp = s.post_form(&url, format!("params={enc}")).await?;
-    Ok(s.maybe_decrypt(resp, s.session_key_bytes()).await)
+    let dec = s.maybe_decrypt(resp, s.session_key_bytes()).await;
+    friend_request_check(&dec, "reject")?;
+    Ok(dec)
+}
+
+/// One entry of a friend-request list (`requested/list` = sent by me,
+/// `requesting/list` = sent to me).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FriendRequestEntry {
+    pub user_id: String,
+    pub display_name: String,
+    pub avatar: String,
+    /// The greeting/note attached to the request (`fReqInfo.message`), may be empty.
+    pub message: String,
+    pub time_ms: i64,
+    pub incoming: bool,
+}
+
+/// Parse a `requested/list` / `requesting/list` response.
+///
+/// Wire shape (zca-js `getSentFriendRequest`): `data` is a map
+/// `userId -> { displayName, zaloName, avatar, fReqInfo: { message, src, time } }`.
+/// Error code 112 means "no friend requests" (zca-js note) and parses to empty.
+pub fn parse_friend_request_list(resp: &Value, incoming: bool) -> Vec<FriendRequestEntry> {
+    if resp.get("error_code").and_then(Value::as_i64) == Some(112) {
+        return Vec::new();
+    }
+    let data = resp
+        .get("data")
+        .and_then(|x| x.get("data").or(Some(x)))
+        .unwrap_or(resp);
+    let mut out = Vec::new();
+    let mut push = |user_id: String, info: &Value| {
+        if user_id.is_empty() {
+            return;
+        }
+        let f_req = info.get("fReqInfo").or_else(|| info.get("f_req_info"));
+        out.push(FriendRequestEntry {
+            user_id,
+            display_name: pick_str(info, &["displayName", "display_name", "zaloName", "name"])
+                .unwrap_or_default(),
+            avatar: pick_str(info, &["avatar"]).unwrap_or_default(),
+            message: f_req
+                .and_then(|f| pick_str(f, &["message", "msg"]))
+                .unwrap_or_default(),
+            time_ms: f_req
+                .and_then(|f| f.get("time").and_then(Value::as_i64))
+                .unwrap_or(0),
+            incoming,
+        });
+    };
+    match data {
+        Value::Object(map) => {
+            for (key, info) in map {
+                let uid = info
+                    .get("userId")
+                    .and_then(Value::as_str)
+                    .unwrap_or(key.as_str())
+                    .to_string();
+                push(uid, info);
+            }
+        }
+        Value::Array(items) => {
+            for info in items {
+                let uid = pick_str(info, &["userId", "user_id", "uid", "id"]).unwrap_or_default();
+                push(uid, info);
+            }
+        }
+        _ => {}
+    }
+    out
+}
+
+/// List friend requests for one direction.
+///
+/// Outgoing (`incoming == false`) uses the proven `/api/friend/requested/list`
+/// (zca-js `getSentFriendRequest`, GET with encrypted `{imei}`). Incoming uses
+/// the symmetric `/api/friend/requesting/list`; no public client evidence for
+/// that path was found, so callers must treat its failure as "unknown".
+/// shortcut: incoming path is a best-effort probe, upgrade once a Zalo PC capture confirms it.
+pub async fn get_friend_request_list(s: &Session, incoming: bool) -> Result<Vec<FriendRequestEntry>> {
+    if s.login.is_none() {
+        anyhow::bail!("chưa đăng nhập");
+    }
+    let body = obj(&[("imei", json!(s.imei))]);
+    let enc = s.encoded_params(&body)?;
+    let host = if s.domains.friend.is_empty() {
+        "https://tt-friend-wpa.chat.zalo.me"
+    } else {
+        &s.domains.friend
+    };
+    let path = if incoming {
+        "/api/friend/requesting/list"
+    } else {
+        "/api/friend/requested/list"
+    };
+    let url = format!(
+        "{}{}?{}&params={enc}",
+        host.trim_end_matches('/'),
+        path,
+        s.common_params()
+    );
+    let resp = s.get(&url).await?;
+    let dec = s.maybe_decrypt(resp, s.session_key_bytes()).await;
+    Ok(parse_friend_request_list(&dec, incoming))
 }
 
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
@@ -11581,6 +11707,69 @@ pub async fn find_user_by_phone(s: &Session, raw_phone: &str) -> Result<PhoneLoo
     })
 }
 
+
+/// Result of looking up an Official Account profile by its numeric OA id.
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+pub struct OaLookupResult {
+    pub oa_id: String,
+    pub display_name: String,
+    pub zalo_name: String,
+    pub avatar: String,
+    pub status: String,
+    /// `Some(true)`/`Some(false)` from [`profile_is_oa`]; `None` when the wire profile has no OA marker.
+    pub is_oa: Option<bool>,
+}
+
+/// Strip an optional `oa_`/`OA_` prefix and version suffix (`123_0` -> `123`) from an OA id.
+pub fn normalize_oa_id(raw: &str) -> String {
+    let trimmed = raw.trim();
+    let stripped = trimmed
+        .strip_prefix("oa_")
+        .or_else(|| trimmed.strip_prefix("OA_"))
+        .unwrap_or(trimmed);
+    stripped.split('_').next().unwrap_or(stripped).trim().to_string()
+}
+
+/// Parse one mini-profile wire object (see [`get_mini_profiles`]) into an [`OaLookupResult`].
+pub fn parse_oa_lookup_profile(raw_id: &str, profile: &Value) -> OaLookupResult {
+    let oa_info = profile.get("oaInfo").filter(|v| v.is_object());
+    let pick = |keys: &[&str]| pick_str(profile, keys).or_else(|| oa_info.and_then(|o| pick_str(o, keys)));
+    let display_name = pick(&["displayName", "display_name", "zaloName", "zalo_name", "name"])
+        .unwrap_or_else(|| normalize_oa_id(raw_id));
+    let zalo_name = pick(&["zaloName", "zalo_name", "displayName", "display_name", "name"])
+        .unwrap_or_else(|| display_name.clone());
+    OaLookupResult {
+        oa_id: normalize_oa_id(raw_id),
+        display_name,
+        zalo_name,
+        avatar: pick(&["avatar", "avt"]).unwrap_or_default(),
+        status: pick(&["status"]).unwrap_or_default(),
+        is_oa: profile_is_oa(profile),
+    }
+}
+
+/// Look up a Zalo Official Account profile by OA id via [`get_mini_profiles`]
+/// (`/api/social/group/members`), which resolves both user and OA ids.
+pub async fn find_oa_by_id(s: &Session, raw_id: &str) -> Result<OaLookupResult> {
+    if s.login.is_none() {
+        anyhow::bail!("chưa đăng nhập");
+    }
+    let oa_id = normalize_oa_id(raw_id);
+    if !is_valid_numeric_thread_id(&oa_id) {
+        anyhow::bail!("OA id không hợp lệ (cần id số, ví dụ 123456789)");
+    }
+    let profiles = get_mini_profiles(s, std::slice::from_ref(&oa_id)).await?;
+    let keys = [
+        oa_id.clone(),
+        format!("oa_{oa_id}"),
+        format!("{oa_id}_0"),
+    ];
+    let profile = keys.iter().find_map(|k| profiles.get(k));
+    match profile {
+        Some(p) => Ok(parse_oa_lookup_profile(&oa_id, p)),
+        None => anyhow::bail!("Không tìm thấy OA với id {oa_id}"),
+    }
+}
 
 /// Board topic type for a pinned chat message (`MSG_TOPIC` = 2 in Zalo's topic enum:
 /// `TEXT_TOPIC=0`, `LINK_TOPIC=1`, `MSG_TOPIC=2`, `POLL_TOPIC=3`, `REMINDER_TOPIC=4`).

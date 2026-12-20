@@ -18,6 +18,11 @@ pub(super) fn fs(size: f32) -> Pixels {
     px(size * f32::from_bits(UI_FONT_SCALE_BITS.load(Ordering::Relaxed)))
 }
 
+/// Height cap for auto-grow textareas: 6 rows at the input line height
+/// (1.25rem). An auto-height parent would otherwise let the editor grow
+/// past its row cap and push the caret out of view instead of scrolling.
+pub(super) const TEXTAREA_MAX_H: gpui_kit::Rems = gpui_kit::Rems(7.5);
+
 pub(super) fn set_font_scale(scale: f32, cx: &mut App) {
     let scale = normalized_scale(scale);
     UI_FONT_SCALE_BITS.store(scale.to_bits(), Ordering::Relaxed);

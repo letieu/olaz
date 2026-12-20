@@ -244,6 +244,32 @@ pub enum GuiEvent {
     /// The server could not be reached: the session is intact, show it and retry (#21).
     SessionUnreachable(String),
     StatusUpdate(String),
+    /// Phone/OA lookup succeeded; `message` is the ready-to-show summary line.
+    /// `friendship` is `Some` only for the phone lookup (OA lookups have none).
+    UserLookupFinished {
+        user_id: String,
+        message: String,
+        friendship: Option<crate::chat::FriendshipStatus>,
+    },
+    /// Fresh `/api/friend/reqstatus` answer for one user.
+    FriendshipStatusLoaded {
+        user_id: String,
+        status: crate::chat::FriendshipStatus,
+    },
+    /// Server friend-request lists (incoming probe + proven outgoing list)
+    /// plus batch-checked statuses for existing stranger threads.
+    FriendRequestsLoaded {
+        entries: Vec<crate::chat::FriendRequestEntry>,
+        statuses: Vec<(String, crate::chat::FriendshipStatus)>,
+    },
+    /// A send/accept/reject/undo friend-request mutation finished.
+    /// `status` is the re-checked state after a successful action (`None` on error).
+    FriendRequestFinished {
+        user_id: String,
+        status: Option<crate::chat::FriendshipStatus>,
+        message: String,
+        is_error: bool,
+    },
     RefreshFinished {
         threads: usize,
         messages: usize,

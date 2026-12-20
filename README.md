@@ -41,6 +41,13 @@ Data lives in `~/Library/Application Support/olaz` on macOS (`~/.local/share/ola
 | `olaz --gui` | Open the GPUI interface *(default)* |
 | `olaz --data-dir <PATH>` | Custom data directory |
 | `olaz --export-cookie [PATH]` | Write `cookie.json` for `zca-js` |
+| `olaz --search-phone <NUMBER>` | Look up a Zalo user by phone number (one-shot, requires a saved login) |
+| `olaz --friend-status <UID>` | Show friendship status with a user (one-shot, requires a saved login) |
+| `olaz --friend-requests` | List incoming (best-effort) and sent friend requests (one-shot) |
+| `olaz --send-friend-request <UID> [--friend-msg <TEXT>]` | Send a friend request (one-shot, requires a saved login) |
+| `olaz --accept-friend-request <UID>` / `--reject-friend-request <UID>` | Accept / reject an incoming friend request (one-shot) |
+| `olaz --undo-friend-request <UID>` | Cancel a friend request you sent (one-shot) |
+| `olaz --search-oa <OA_ID>` | Look up a Zalo Official Account by OA id (one-shot, requires a saved login) |
 | `olaz --logout` | Log out and clear local session |
 
 ## Security

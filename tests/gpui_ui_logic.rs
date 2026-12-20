@@ -739,6 +739,7 @@ fn preset_upsert_replaces_same_name_case_insensitively() {
             name: "Greeting".into(),
             text: "hi".into(),
             path: String::new(),
+            file: String::new(),
         }
     ));
     assert!(upsert_preset(
@@ -747,6 +748,7 @@ fn preset_upsert_replaces_same_name_case_insensitively() {
             name: "greeting".into(),
             text: "hello".into(),
             path: String::new(),
+            file: String::new(),
         }
     ));
     assert_eq!(presets.len(), 1);
@@ -760,6 +762,7 @@ fn preset_kind_and_hint_cover_text_file_and_image() {
         name: "Hi".into(),
         text: "hello there".into(),
         path: String::new(),
+        file: String::new(),
     };
     assert_eq!(text.kind(), "text");
     assert!(text.hint().starts_with("text · hello"));
@@ -768,6 +771,7 @@ fn preset_kind_and_hint_cover_text_file_and_image() {
         name: "Doc".into(),
         text: String::new(),
         path: "/tmp/report.pdf".into(),
+        file: String::new(),
     };
     assert_eq!(file.kind(), "file");
     assert!(file.hint().contains("report.pdf"));
@@ -776,6 +780,7 @@ fn preset_kind_and_hint_cover_text_file_and_image() {
         name: "Pic".into(),
         text: "caption".into(),
         path: "/tmp/photo.png".into(),
+        file: String::new(),
     };
     assert_eq!(image.kind(), "image");
     assert!(image.hint().contains("photo.png + caption"));
@@ -788,9 +793,175 @@ fn preset_search_matches_name_text_and_path() {
         name: "Invoice".into(),
         text: "please find attached".into(),
         path: "/tmp/invoice.pdf".into(),
+        file: String::new(),
     };
     assert!(preset_search_score(&preset, "inv").is_some());
     assert!(preset_search_score(&preset, "attached").is_some());
     assert!(preset_search_score(&preset, "invoice.pdf").is_some());
     assert!(preset_search_score(&preset, "zzz").is_none());
+}
+
+#[test]
+fn preset_matches_returns_all_matches_best_first() {
+    use olaz::gui::gpui_ui::{preset_matches, MessagePreset};
+    let presets = vec![
+        MessagePreset { name: "invoice-old".into(), text: String::new(), path: String::new(), file: String::new() },
+        MessagePreset { name: "greet".into(), text: "say invoice please".into(), path: String::new(), file: String::new() },
+        MessagePreset { name: "Invoice".into(), text: String::new(), path: String::new(), file: String::new() },
+        MessagePreset { name: "photo".into(), text: String::new(), path: String::new(), file: String::new() },
+    ];
+    let names: Vec<String> = preset_matches(&presets, "inv").iter().map(|p| p.name.clone()).collect();
+    assert_eq!(names, vec!["Invoice", "invoice-old", "greet"]);
+    // Empty prefix (bare `@`) lists everything, by name.
+    let all: Vec<String> = preset_matches(&presets, "").iter().map(|p| p.name.to_lowercase()).collect();
+    assert_eq!(all, vec!["greet", "invoice", "invoice-old", "photo"]);
+    assert!(preset_matches(&presets, "zzz").is_empty());
+}
+
+#[test]
+fn find_palette_queries_accept_phone_and_oa_shapes() {
+    use olaz::gui::gpui_ui::{oa_search_query, phone_search_query};
+    assert_eq!(phone_search_query("0912 345 678").as_deref(), Some("84912345678"));
+    assert_eq!(phone_search_query("+84 912-345-678").as_deref(), Some("84912345678"));
+    assert_eq!(phone_search_query("0912"), None);
+    assert_eq!(phone_search_query("alice0912345678"), None);
+    assert_eq!(phone_search_query("oa_123456789"), None);
+    assert_eq!(oa_search_query("oa_123456789").as_deref(), Some("123456789"));
+    assert_eq!(oa_search_query("123456789_0").as_deref(), Some("123456789"));
+    assert_eq!(oa_search_query("not-an-id"), None);
+    assert_eq!(oa_search_query(""), None);
+}
+
+#[test]
+fn friendship_status_labels_are_english_and_distinct() {
+    use olaz::chat::FriendshipStatus as FS;
+    use olaz::gui::gpui_ui::friendship_status_label;
+    assert_eq!(friendship_status_label(FS::Friend), "Friend");
+    assert_eq!(friendship_status_label(FS::IncomingPending), "Incoming request");
+    assert_eq!(friendship_status_label(FS::OutgoingPending), "Request sent");
+    assert_eq!(friendship_status_label(FS::Stranger), "Not friends");
+    assert_eq!(friendship_status_label(FS::Unknown), "Unknown");
+}
+
+#[test]
+fn new_incoming_friend_requests_dedupe_and_prune() {
+    use olaz::chat::{FriendRequestEntry, FriendshipStatus as FS};
+    use olaz::gui::gpui_ui::detect_new_incoming_friend_requests;
+    use std::collections::HashSet;
+    let mk = |id: &str, incoming: bool| FriendRequestEntry {
+        user_id: id.to_string(),
+        display_name: id.to_string(),
+        avatar: String::new(),
+        message: String::new(),
+        time_ms: 0,
+        incoming,
+    };
+    let mut seen: HashSet<String> = HashSet::new();
+    // First load: incoming entry + outgoing (ignored) + status hit for another user.
+    let got = detect_new_incoming_friend_requests(
+        &[mk("1", true), mk("2", false)],
+        &[("3".to_string(), FS::IncomingPending), ("4".to_string(), FS::Stranger)],
+        &mut seen,
+    );
+    assert_eq!(got, vec!["1".to_string(), "3".to_string()]);
+    // Same load again: nothing new.
+    let got = detect_new_incoming_friend_requests(
+        &[mk("1", true)],
+        &[("3".to_string(), FS::IncomingPending)],
+        &mut seen,
+    );
+    assert!(got.is_empty());
+    // "1" disappears (handled elsewhere): pruned, so a later re-request notifies again.
+    let got = detect_new_incoming_friend_requests(&[], &[], &mut seen);
+    assert!(got.is_empty() && seen.is_empty());
+    let got = detect_new_incoming_friend_requests(&[mk("1", true)], &[], &mut seen);
+    assert_eq!(got, vec!["1".to_string()]);
+}
+
+#[test]
+fn merge_highlight_ranges_sorts_and_drops_search_overlapping_selection() {
+    use olaz::gui::gpui_ui::merge_highlight_ranges;
+    // Selection sits before/inside search ranges: output must be sorted by
+    // start and non-overlapping (GPUI panics in text shaping otherwise).
+    let merged = merge_highlight_ranges(vec![5..8, 12..15], Some(6..7));
+    assert_eq!(merged, vec![(6..7, true), (12..15, false)]);
+    // Selection after all matches.
+    let merged = merge_highlight_ranges(vec![0..2, 4..6], Some(9..10));
+    assert_eq!(merged, vec![(0..2, false), (4..6, false), (9..10, true)]);
+    // No selection: untouched.
+    let merged = merge_highlight_ranges(vec![1..3], None);
+    assert_eq!(merged, vec![(1..3, false)]);
+}
+
+#[test]
+fn preset_file_helpers_sanitize_tokenize_and_scan() {
+    use olaz::gui::gpui_ui::{
+        merged_presets, preset_file_destination, preset_token_prefix, sanitize_preset_name,
+        scan_preset_files, MessagePreset,
+    };
+    assert_eq!(sanitize_preset_name("Hello World"), "Hello-World");
+    assert_eq!(sanitize_preset_name("../evil/path.txt"), "evil-path-txt");
+    assert_eq!(sanitize_preset_name("  a/b:c  "), "a-b-c");
+    assert_eq!(sanitize_preset_name("..."), "");
+    let dest = preset_file_destination(
+        std::path::Path::new("presets"),
+        "My Pic",
+        Some(std::path::Path::new("/tmp/x.PNG")),
+    );
+    assert_eq!(dest.map(|p| p.to_string_lossy().into_owned()), Some("presets/My-Pic.PNG".to_string()));
+    let dest = preset_file_destination(std::path::Path::new("presets"), "hi", None);
+    assert_eq!(dest.map(|p| p.to_string_lossy().into_owned()), Some("presets/hi.txt".to_string()));
+    assert_eq!(preset_token_prefix("see @invoice"), Some("invoice".to_string()));
+    assert_eq!(preset_token_prefix("@my-preset_1"), Some("my-preset_1".to_string()));
+    assert_eq!(preset_token_prefix("mail me@example.com"), None);
+    assert_eq!(preset_token_prefix("no token"), None);
+
+    let dir = tempfile::tempdir().expect("tempdir");
+    std::fs::write(dir.path().join("greet.txt"), "hello there").expect("write");
+    std::fs::write(dir.path().join("photo.png"), b"\x89PNG").expect("write");
+    std::fs::write(dir.path().join("report.pdf"), b"%PDF").expect("write");
+    std::fs::write(dir.path().join(".hidden"), "x").expect("write");
+    let scanned = scan_preset_files(dir.path());
+    assert_eq!(scanned.len(), 3);
+    let greet = &scanned[0];
+    assert_eq!(greet.name, "greet");
+    assert_eq!(greet.text, "hello there");
+    assert_eq!(greet.kind(), "text");
+    assert!(greet.file.ends_with("greet.txt"));
+    let photo = scanned.iter().find(|p| p.name == "photo").expect("photo");
+    assert_eq!(photo.kind(), "image");
+    assert_eq!(photo.text, "");
+
+    // File wins by name; a saved caption combo (text+path) overrides the file.
+    let saved = vec![
+        MessagePreset { name: "greet".into(), text: "stale".into(), path: String::new(), file: String::new() },
+        MessagePreset { name: "photo".into(), text: "cap".into(), path: "/tmp/photo.png".into(), file: String::new() },
+        MessagePreset { name: "legacy".into(), text: "old".into(), path: String::new(), file: String::new() },
+    ];
+    let merged = merged_presets(&scanned, &saved);
+    assert_eq!(merged.len(), 4);
+    let by_name = |n: &str| merged.iter().find(|p| p.name == n).expect(n).clone();
+    assert_eq!(by_name("greet").text, "hello there");
+    assert_eq!(by_name("photo").text, "cap");
+    assert_eq!(by_name("legacy").text, "old");
+}
+
+#[test]
+fn preset_token_at_cursor_matches_token_ending_at_cursor() {
+    use olaz::gui::gpui_ui::preset_token_at_cursor;
+    // Token at end of text / at cursor in the middle of longer text.
+    assert_eq!(preset_token_at_cursor("hi @meet", 8), Some(("meet".to_string(), 3)));
+    assert_eq!(preset_token_at_cursor("@hello rest", 6), Some(("hello".to_string(), 0)));
+    // Cursor before token end: only the part before the cursor counts.
+    assert_eq!(preset_token_at_cursor("@hello", 3), Some(("he".to_string(), 0)));
+    // Not at a token start: email-like, no @, empty name, trailing space.
+    assert_eq!(preset_token_at_cursor("me@example", 10), None);
+    assert_eq!(preset_token_at_cursor("hello", 5), None);
+    // Bare `@` opens the full list (empty prefix).
+    assert_eq!(preset_token_at_cursor("@", 1), Some((String::new(), 0)));
+    assert_eq!(preset_token_at_cursor("hi @", 4), Some((String::new(), 3)));
+    assert_eq!(preset_token_at_cursor("me@", 3), None);
+    assert_eq!(preset_token_at_cursor("@hi ", 4), None);
+    // Multibyte before the token keeps byte indices valid.
+    assert_eq!(preset_token_at_cursor("chào @hi", 9), Some(("hi".to_string(), 6)));
 }

@@ -13,6 +13,58 @@ pub(super) fn session_matches_active(s: &Session) -> bool {
     !uin.is_empty() && uin == crate::account_manager::active_uin()
 }
 
+/// Run one friend-request mutation after re-checking that it applies to the
+/// current server-side status; returns the fresh status afterwards.
+async fn friend_request_action(
+    s: &Session,
+    action: crate::chat::FriendRequestAction,
+    user_id: &str,
+    msg: &str,
+) -> anyhow::Result<crate::chat::FriendshipStatus> {
+    use crate::chat::FriendRequestAction::*;
+    let before = crate::chat::check_friendship_status(s, user_id).await?;
+    if !action.allows(before) {
+        anyhow::bail!("no {} friend request applies right now", action_label(action));
+    }
+    match action {
+        Send => {
+            crate::chat::send_friend_request(s, user_id, msg).await?;
+        }
+        Accept => {
+            crate::chat::accept_friend_request(s, user_id).await?;
+        }
+        Reject => {
+            crate::chat::reject_friend_request(s, user_id).await?;
+        }
+        Undo => {
+            crate::chat::undo_friend_request(s, user_id).await?;
+        }
+    }
+    Ok(crate::chat::check_friendship_status(s, user_id)
+        .await
+        .unwrap_or(crate::chat::FriendshipStatus::Unknown))
+}
+
+fn action_label(action: crate::chat::FriendRequestAction) -> &'static str {
+    use crate::chat::FriendRequestAction::*;
+    match action {
+        Send => "send",
+        Accept => "accept",
+        Reject => "reject",
+        Undo => "cancel",
+    }
+}
+
+fn friend_request_done_message(action: crate::chat::FriendRequestAction) -> String {
+    use crate::chat::FriendRequestAction::*;
+    match action {
+        Send => "Friend request sent".to_string(),
+        Accept => "Friend request accepted".to_string(),
+        Reject => "Friend request rejected".to_string(),
+        Undo => "Friend request cancelled".to_string(),
+    }
+}
+
 /// Download, decrypt, and import a single Sync V2 message batch (`batchType == 1`),
 /// releasing `inflight` before emitting UI updates.
 async fn process_sync_v2_msg_batch(
@@ -700,6 +752,30 @@ pub enum WorkerCmd {
         thread_id: String,
         is_group: bool,
         pin: bool,
+    },
+    /// Look up a Zalo user by phone number (`chat::find_user_by_phone`).
+    SearchByPhone {
+        phone: String,
+    },
+    /// Look up a Zalo Official Account by OA id (`chat::find_oa_by_id`).
+    SearchByOa {
+        oa_id: String,
+    },
+    /// Re-check `/api/friend/reqstatus` for one user.
+    CheckFriendship {
+        user_id: String,
+    },
+    /// Fetch friend-request lists (incoming probe + outgoing) and batch-check
+    /// `reqstatus` for the given existing-thread candidate ids (capped).
+    LoadFriendRequests {
+        candidate_ids: Vec<String>,
+    },
+    /// Send/accept/reject/undo a friend request. The worker re-checks the
+    /// current status first and refuses an action that does not apply.
+    FriendRequest {
+        action: crate::chat::FriendRequestAction,
+        user_id: String,
+        msg: String,
     },
     MarkThreadUnread {
         thread_id: String,
@@ -1792,6 +1868,35 @@ pub(super) fn spawn_session_worker(session: Session, gui_tx: GuiTx, wake_ctx: Wa
                                     });
                                 }
                             }
+                        }
+                    }
+                });
+
+                // Friend-request poll: every 60 s ask for the incoming/outgoing
+                // lists plus reqstatus for known 1-1 threads, so a new incoming
+                // request surfaces without opening the palette folder first.
+                tokio::spawn(async {
+                    let mut tick = tokio::time::interval(Duration::from_secs(60));
+                    tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+                    loop {
+                        tick.tick().await;
+                        let known_entry = KNOWN_THREADS.lock().map(|k| k.clone()).ok();
+                        let Some((account_uin, epoch, known_threads)) = known_entry else {
+                            continue;
+                        };
+                        if !crate::account_manager::is_safe_uin(&account_uin)
+                            || account_uin != crate::account_manager::active_uin()
+                            || epoch != crate::account_manager::account_epoch()
+                        {
+                            continue;
+                        }
+                        let candidate_ids: Vec<String> = known_threads
+                            .into_iter()
+                            .filter(|(_, _, is_group)| !*is_group)
+                            .map(|(id, _, _)| id)
+                            .collect();
+                        if let Some(tx) = WORKER_TX.get() {
+                            let _ = tx.send(WorkerCmd::LoadFriendRequests { candidate_ids });
                         }
                     }
                 });
@@ -4740,6 +4845,139 @@ pub(super) fn spawn_session_worker(session: Session, gui_tx: GuiTx, wake_ctx: Wa
                                     &s, &thread_id, is_group, pin,
                                 )
                                 .await;
+                            });
+                        }
+                        WorkerCmd::SearchByPhone { phone } => {
+                            let session_clone = session.clone();
+                            let gui_tx_clone = gui_tx.clone();
+                            let ctx_clone = wake_ctx.clone();
+                            tokio::spawn(async move {
+                                let s = session_clone.lock().await.clone();
+                                let event = match crate::chat::find_user_by_phone(&s, &phone).await {
+                                    Ok(r) => GuiEvent::UserLookupFinished {
+                                        user_id: r.user_id.clone(),
+                                        message: format!(
+                                            "Found {} · {:?} · ID {}",
+                                            r.display_name, r.friendship, r.user_id
+                                        ),
+                                        friendship: Some(r.friendship),
+                                    },
+                                    Err(err) => GuiEvent::StatusUpdate(format!(
+                                        "Phone search failed: {err}"
+                                    )),
+                                };
+                                let _ = gui_tx_clone.send(event);
+                                ctx_clone.request_repaint();
+                            });
+                        }
+                        WorkerCmd::SearchByOa { oa_id } => {
+                            let session_clone = session.clone();
+                            let gui_tx_clone = gui_tx.clone();
+                            let ctx_clone = wake_ctx.clone();
+                            tokio::spawn(async move {
+                                let s = session_clone.lock().await.clone();
+                                let event = match crate::chat::find_oa_by_id(&s, &oa_id).await {
+                                    Ok(r) => {
+                                        let kind = match r.is_oa {
+                                            Some(true) => "Official Account",
+                                            Some(false) => "User account (not an OA)",
+                                            None => "Unknown type",
+                                        };
+                                        GuiEvent::UserLookupFinished {
+                                            user_id: r.oa_id.clone(),
+                                            message: format!(
+                                                "Found {} · {kind} · OA ID {}",
+                                                r.display_name, r.oa_id
+                                            ),
+                                            friendship: None,
+                                        }
+                                    }
+                                    Err(err) => GuiEvent::StatusUpdate(format!(
+                                        "OA search failed: {err}"
+                                    )),
+                                };
+                                let _ = gui_tx_clone.send(event);
+                                ctx_clone.request_repaint();
+                            });
+                        }
+                        WorkerCmd::CheckFriendship { user_id } => {
+                            let session_clone = session.clone();
+                            let gui_tx_clone = gui_tx.clone();
+                            let ctx_clone = wake_ctx.clone();
+                            tokio::spawn(async move {
+                                let s = session_clone.lock().await.clone();
+                                let event =
+                                    match crate::chat::check_friendship_status(&s, &user_id).await {
+                                        Ok(status) => GuiEvent::FriendshipStatusLoaded {
+                                            user_id: user_id.clone(),
+                                            status,
+                                        },
+                                        Err(err) => GuiEvent::StatusUpdate(format!(
+                                            "Could not check friendship status: {err}"
+                                        )),
+                                    };
+                                let _ = gui_tx_clone.send(event);
+                                ctx_clone.request_repaint();
+                            });
+                        }
+                        WorkerCmd::LoadFriendRequests { candidate_ids } => {
+                            let session_clone = session.clone();
+                            let gui_tx_clone = gui_tx.clone();
+                            let ctx_clone = wake_ctx.clone();
+                            tokio::spawn(async move {
+                                let s = session_clone.lock().await.clone();
+                                let mut entries =
+                                    crate::chat::get_friend_request_list(&s, true)
+                                        .await
+                                        .unwrap_or_default();
+                                let outgoing =
+                                    crate::chat::get_friend_request_list(&s, false)
+                                        .await
+                                        .unwrap_or_default();
+                                entries.extend(outgoing);
+                                // Proven fallback for incoming requests tied to an
+                                // existing conversation: batch reqstatus checks.
+                                let mut statuses = Vec::new();
+                                for uid in candidate_ids.iter().take(30) {
+                                    if let Ok(st) =
+                                        crate::chat::check_friendship_status(&s, uid).await
+                                    {
+                                        statuses.push((uid.clone(), st));
+                                    }
+                                }
+                                let _ = gui_tx_clone.send(GuiEvent::FriendRequestsLoaded {
+                                    entries,
+                                    statuses,
+                                });
+                                ctx_clone.request_repaint();
+                            });
+                        }
+                        WorkerCmd::FriendRequest {
+                            action,
+                            user_id,
+                            msg,
+                        } => {
+                            let session_clone = session.clone();
+                            let gui_tx_clone = gui_tx.clone();
+                            let ctx_clone = wake_ctx.clone();
+                            tokio::spawn(async move {
+                                let s = session_clone.lock().await.clone();
+                                let event = match friend_request_action(&s, action, &user_id, &msg).await {
+                                    Ok(status) => GuiEvent::FriendRequestFinished {
+                                        user_id: user_id.clone(),
+                                        status: Some(status),
+                                        message: friend_request_done_message(action),
+                                        is_error: false,
+                                    },
+                                    Err(err) => GuiEvent::FriendRequestFinished {
+                                        user_id: user_id.clone(),
+                                        status: None,
+                                        message: format!("Friend request failed: {err}"),
+                                        is_error: true,
+                                    },
+                                };
+                                let _ = gui_tx_clone.send(event);
+                                ctx_clone.request_repaint();
                             });
                         }
                         WorkerCmd::PlayVoice {

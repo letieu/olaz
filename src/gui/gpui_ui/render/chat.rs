@@ -11,7 +11,8 @@ use gpui_kit::{
 };
 
 use super::super::theme::{
-    attachment_color, blend_over, bright_fg, chip_bg, fs, sender_color, strong_border,
+    attachment_color, blend_over, bright_fg, chip_bg, fs, palette_sel_bg, sender_color,
+    strong_border, TEXTAREA_MAX_H,
 };
 use super::super::{
     char_range_to_bytes, copy_flash_strength, emoji_completions, emoji_token_prefix,
@@ -158,6 +159,110 @@ impl ZaloGpuiApp {
             .into_any_element()
     }
 
+    /// In-conversation friend-request card: one message-like row at the bottom
+    /// of the buffer with Accept/Reject (incoming) or Cancel (outgoing) buttons.
+    fn render_friend_request_card(
+        &self,
+        thread: &Thread,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
+        use crate::chat::{FriendRequestAction, FriendshipStatus};
+        let theme = cx.theme();
+        let mono = theme.mono_font_family.clone();
+        let status = self.friend_card_status(thread)?;
+        let note = self
+            .friend_request_entries
+            .iter()
+            .find(|e| e.user_id == thread.id)
+            .map(|e| e.message.clone())
+            .unwrap_or_default();
+        let display = thread_display_name(thread.is_group, &thread.name);
+        let (headline, body) = match status {
+            FriendshipStatus::IncomingPending => (
+                format!("{display} sent you a friend request"),
+                if note.is_empty() {
+                    "Accept to become friends, or reject this request.".to_string()
+                } else {
+                    format!("“{note}”")
+                },
+            ),
+            _ => (
+                format!("You sent a friend request to {display}"),
+                if note.is_empty() {
+                    "Waiting for them to accept.".to_string()
+                } else {
+                    format!("“{note}”")
+                },
+            ),
+        };
+        let mut buttons = h_flex().flex_none().items_center().gap_2();
+        if status == FriendshipStatus::IncomingPending {
+            buttons = buttons.child(
+                Button::new("friend-request-accept")
+                    .ghost()
+                    .xsmall()
+                    .icon(IconName::Check)
+                    .label("Accept")
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.friend_request_selected(FriendRequestAction::Accept, cx)
+                    })),
+            );
+            buttons = buttons.child(
+                Button::new("friend-request-reject")
+                    .ghost()
+                    .xsmall()
+                    .icon(IconName::X)
+                    .label("Reject")
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.friend_request_selected(FriendRequestAction::Reject, cx)
+                    })),
+            );
+        } else {
+            buttons = buttons.child(
+                Button::new("friend-request-cancel")
+                    .ghost()
+                    .xsmall()
+                    .icon(IconName::X)
+                    .label("Cancel request")
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.friend_request_selected(FriendRequestAction::Undo, cx)
+                    })),
+            );
+        }
+        Some(
+            h_flex()
+                .w_full()
+                .flex_none()
+                .items_center()
+                .gap_3()
+                .px_3p5()
+                .py_2()
+                .bg(chip_bg(theme))
+                .font_family(mono)
+                .child(
+                    v_flex()
+                        .flex_1()
+                        .min_w_0()
+                        .gap_0p5()
+                        .child(
+                            div()
+                                .text_size(fs(13.))
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .text_color(bright_fg(theme))
+                                .child(headline),
+                        )
+                        .child(
+                            div()
+                                .text_size(fs(12.))
+                                .text_color(theme.muted_foreground)
+                                .child(body),
+                        ),
+                )
+                .child(buttons)
+                .into_any_element(),
+        )
+    }
+
     fn render_messages(&self, thread: &Thread, cx: &mut Context<Self>) -> AnyElement {
         let theme = cx.theme().clone();
         let mono = theme.mono_font_family.clone();
@@ -203,6 +308,9 @@ impl ZaloGpuiApp {
                         )
                     }),
             );
+            if let Some(card) = self.render_friend_request_card(thread, cx) {
+                list = list.child(card);
+            }
             return list.into_any_element();
         }
 
@@ -352,6 +460,9 @@ impl ZaloGpuiApp {
             }
             previous = Some(msg);
         }
+        if let Some(card) = self.render_friend_request_card(thread, cx) {
+            list = list.child(card);
+        }
         if !self.composer_has_focus {
             list = list.child(self.render_help_comment(&theme));
         }
@@ -400,10 +511,11 @@ impl ZaloGpuiApp {
             font_weight: Some(FontWeight::SEMIBOLD),
             ..Default::default()
         };
-        let mut highlights: Vec<(std::ops::Range<usize>, HighlightStyle)> =
-            ranges.into_iter().map(|range| (range, highlight)).collect();
-        if let Some(selection) = selection {
-            let style = if cursor_char {
+        // GPUI requires sorted, non-overlapping highlight ranges; merge the
+        // selection in (dropping overlapped search ranges) instead of appending.
+        let merged = super::super::merge_highlight_ranges(ranges, selection.clone());
+        let selection_style = selection.as_ref().map(|_| {
+            if cursor_char {
                 HighlightStyle {
                     color: Some(theme.background),
                     background_color: Some(blend_over(
@@ -429,9 +541,19 @@ impl ZaloGpuiApp {
                     background_color: Some(theme.ring.opacity(0.45)),
                     ..Default::default()
                 }
-            };
-            highlights.push((selection, style));
-        }
+            }
+        });
+        let highlights: Vec<(std::ops::Range<usize>, HighlightStyle)> = merged
+            .into_iter()
+            .map(|(range, is_selection)| {
+                let style = if is_selection {
+                    selection_style.unwrap_or(highlight)
+                } else {
+                    highlight
+                };
+                (range, style)
+            })
+            .collect();
         div()
             .whitespace_normal()
             .child(StyledText::new(text.to_string()).with_highlights(highlights))
@@ -1108,6 +1230,20 @@ impl ZaloGpuiApp {
             composer = composer.child(chips);
         }
 
+        // Mouse entry point to the presets folder (files in `presets/`).
+        composer = composer.child(
+            h_flex().pb_1().child(
+                Button::new("open-presets")
+                    .ghost()
+                    .xsmall()
+                    .icon(IconName::FileText)
+                    .label("Presets")
+                    .on_click(cx.listener(|this, _, window, cx| {
+                        this.open_presets_folder(false, window, cx)
+                    })),
+            ),
+        );
+
         let paste_owner = cx.weak_entity();
         composer = composer.child(
             Textarea::new(&self.composer_input)
@@ -1117,6 +1253,7 @@ impl ZaloGpuiApp {
                 .text_color(bright_fg(&theme))
                 .flex_1()
                 .min_w_0()
+                .max_h(TEXTAREA_MAX_H)
                 .on_paste(move |item, _window, cx| {
                     let mut paths = Vec::new();
                     let mut has_text = false;
@@ -1181,6 +1318,107 @@ impl ZaloGpuiApp {
             }
         }
 
+        let preset_token = {
+            let state = self.composer_input.read(cx);
+            super::super::preset_token_at_cursor(&state.value().to_string(), state.cursor())
+        };
+        if let Some((prefix, _token_start)) = preset_token {
+            let matches = super::super::preset_matches(&self.merged_presets(), &prefix);
+            if !matches.is_empty() {
+                let selected = self.preset_popup_selected_index(&prefix, matches.len());
+                let mut popup = v_flex()
+                    .id("preset-popup")
+                    .w_full()
+                    .max_h(px(200.))
+                    .overflow_y_scroll()
+                    .rounded(px(4.))
+                    .border_1()
+                    .border_color(strong_border(&theme))
+                    .bg(theme.popover)
+                    .py_1();
+                for (index, preset) in matches.iter().take(8).enumerate() {
+                    let is_selected = index == selected;
+                    let name = preset.name.clone();
+                    popup = popup.child(
+                        h_flex()
+                            .id(ElementId::Name(format!("preset-row-{index}").into()))
+                            .w_full()
+                            .items_center()
+                            .gap_2()
+                            .px_2()
+                            .py_0p5()
+                            .cursor_pointer()
+                            .when(is_selected, |this| this.bg(palette_sel_bg(&theme)))
+                            .when(!is_selected, |this| this.hover(|s| s.bg(theme.list_hover)))
+                            .on_click(cx.listener(move |this, _, window, cx| {
+                                let (value, cursor) = {
+                                    let state = this.composer_input.read(cx);
+                                    (state.value().to_string(), state.cursor())
+                                };
+                                if let Some((live_prefix, live_start)) =
+                                    super::super::preset_token_at_cursor(&value, cursor)
+                                {
+                                    let picked = super::super::preset_matches(
+                                        &this.merged_presets(),
+                                        &live_prefix,
+                                    )
+                                    .into_iter()
+                                    .find(|p| p.name == name);
+                                    if let Some(picked) = picked {
+                                        this.complete_preset_token(picked, live_start, cursor, window, cx);
+                                    }
+                                }
+                            }))
+                            .child(
+                                div()
+                                    .flex_none()
+                                    .font_family(mono.clone())
+                                    .text_size(fs(12.))
+                                    .font_weight(if is_selected {
+                                        FontWeight::SEMIBOLD
+                                    } else {
+                                        FontWeight::NORMAL
+                                    })
+                                    .text_color(if is_selected {
+                                        bright_fg(&theme)
+                                    } else {
+                                        theme.muted_foreground
+                                    })
+                                    .child(format!("@{}", preset.name)),
+                            )
+                            .child(
+                                div()
+                                    .flex_none()
+                                    .font_family(mono.clone())
+                                    .text_size(fs(12.))
+                                    .text_color(theme.muted_foreground)
+                                    .child(preset.kind().to_string()),
+                            )
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .min_w_0()
+                                    .truncate()
+                                    .font_family(mono.clone())
+                                    .text_size(fs(12.))
+                                    .text_color(theme.muted_foreground)
+                                    .child(preset.hint()),
+                            ),
+                    );
+                }
+                popup = popup.child(
+                    div()
+                        .px_2()
+                        .pt_1()
+                        .font_family(mono.clone())
+                        .text_size(fs(12.))
+                        .text_color(theme.muted_foreground)
+                        .child("↑↓ / ctrl-n/p move · tab insert"),
+                );
+                composer = composer.child(h_flex().pt_1().w_full().child(popup));
+            }
+        }
+
         composer.into_any_element()
     }
 
@@ -1195,6 +1433,12 @@ impl ZaloGpuiApp {
         let later = self.thread_is_later(thread);
         let muted = self.thread_is_muted(thread);
         let unread = thread.unread.has_badge();
+        let can_friend = Self::can_manage_friendship(thread);
+        let friend_status = if can_friend {
+            self.friend_status.get(&thread.id).copied()
+        } else {
+            None
+        };
         let member_count = thread
             .presentation
             .member_count
@@ -1225,6 +1469,71 @@ impl ZaloGpuiApp {
                 )
                 .into_any_element()
         };
+        let mut friend_action_elements: Vec<AnyElement> = Vec::new();
+        if can_friend {
+            use crate::chat::{FriendRequestAction, FriendshipStatus};
+            let push_action = |id: &'static str,
+                                   icon: IconName,
+                                   label: &'static str,
+                                   action: FriendRequestAction,
+                                   elements: &mut Vec<AnyElement>| {
+                elements.push(
+                    info_action(theme, id, icon, label, "")
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            this.friend_request_selected(action, cx)
+                        }))
+                        .into_any_element(),
+                );
+            };
+            match friend_status {
+                Some(FriendshipStatus::Stranger) => push_action(
+                    "info-friend-send",
+                    IconName::Mail,
+                    "Send friend request",
+                    FriendRequestAction::Send,
+                    &mut friend_action_elements,
+                ),
+                Some(FriendshipStatus::IncomingPending) => {
+                    push_action(
+                        "info-friend-accept",
+                        IconName::Check,
+                        "Accept friend request",
+                        FriendRequestAction::Accept,
+                        &mut friend_action_elements,
+                    );
+                    push_action(
+                        "info-friend-reject",
+                        IconName::X,
+                        "Reject friend request",
+                        FriendRequestAction::Reject,
+                        &mut friend_action_elements,
+                    );
+                }
+                Some(FriendshipStatus::OutgoingPending) => push_action(
+                    "info-friend-undo",
+                    IconName::X,
+                    "Cancel sent friend request",
+                    FriendRequestAction::Undo,
+                    &mut friend_action_elements,
+                ),
+                _ => {
+                    let user_id = thread.id.clone();
+                    friend_action_elements.push(
+                        info_action(
+                            theme,
+                            "info-friend-check",
+                            IconName::RefreshCw,
+                            "Check friendship status",
+                            "",
+                        )
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            this.check_friendship(&user_id, cx)
+                        }))
+                        .into_any_element(),
+                    );
+                }
+            }
+        }
         v_flex()
             .id("info-panel")
             .w(px(236.))
@@ -1312,7 +1621,18 @@ impl ZaloGpuiApp {
                             .child(info_row(
                                 "Notifications",
                                 if muted { "Muted".into() } else { "On".into() },
-                            )),
+                            ))
+                            .when(can_friend, |this| {
+                                this.child(info_row(
+                                    "Friendship",
+                                    match friend_status {
+                                        Some(status) => {
+                                            super::super::friendship_status_label(status).into()
+                                        }
+                                        None => "Unknown".into(),
+                                    },
+                                ))
+                            }),
                     )
                     .child(
                         v_flex()
@@ -1364,7 +1684,8 @@ impl ZaloGpuiApp {
                                     "",
                                 )
                                 .on_click(cx.listener(|this, _, _, cx| this.toggle_selected_mute(cx))),
-                            ),
+                            )
+                            .children(friend_action_elements),
                     ),
             )
             .into_any_element()

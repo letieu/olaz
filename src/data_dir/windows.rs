@@ -370,6 +370,15 @@ fn prompt_mode(args: &[String]) -> PromptMode {
         "--agent",
         "--auth",
         "--print-data-dir",
+        "--search-phone",
+        "--search-oa",
+        "--friend-status",
+        "--friend-requests",
+        "--friend-msg",
+        "--send-friend-request",
+        "--accept-friend-request",
+        "--reject-friend-request",
+        "--undo-friend-request",
     ]
     .into_iter()
     .any(has)

@@ -86,6 +86,31 @@ fn quiet_appkit_input_noise() {
     }
 }
 
+/// Value of a `--flag value` or `--flag=value` CLI argument, if present.
+fn flag_value(args: &[String], flag: &str) -> Option<String> {
+    let eq_prefix = format!("{flag}=");
+    args.iter()
+        .position(|a| a == flag)
+        .and_then(|i| args.get(i + 1).cloned())
+        .filter(|v| !v.is_empty())
+        .or_else(|| {
+            args.iter()
+                .find_map(|a| a.strip_prefix(&eq_prefix).map(str::to_string))
+                .filter(|v| !v.is_empty())
+        })
+}
+
+fn friendship_label(status: chat::FriendshipStatus) -> &'static str {
+    use chat::FriendshipStatus::*;
+    match status {
+        Friend => "Bạn bè",
+        OutgoingPending => "Đã gửi kết bạn",
+        IncomingPending => "Có lời mời kết bạn",
+        Stranger => "Người lạ",
+        Unknown => "Chưa rõ",
+    }
+}
+
 fn main() -> Result<()> {
     #[cfg(target_os = "macos")]
     quiet_appkit_input_noise();
@@ -118,6 +143,144 @@ fn main() -> Result<()> {
         let out = if out.is_absolute() { out } else { launch_dir.join(out) };
         session::export_zca_cookie(std::path::Path::new("session.json"), &out)?;
         println!("Đã xuất cookie cho zca-js: {}", out.display());
+        return Ok(());
+    }
+    // --search-phone <số> / --search-oa <oa_id>: one-shot lookup on the saved
+    // session, printed to stdout, then exit (no GUI, no single-instance lock).
+    // Friend requests (all one-shot, by user id):
+    //   --friend-status <uid>            print the current friendship status
+    //   --send-friend-request <uid> [--friend-msg <text>]
+    //   --accept-friend-request <uid> | --reject-friend-request <uid>
+    //   --undo-friend-request <uid>      (cancel a request I sent)
+    let search_phone = flag_value(&args, "--search-phone");
+    let search_oa = flag_value(&args, "--search-oa");
+    let friend_status_uid = flag_value(&args, "--friend-status");
+    let list_friend_requests = args.iter().any(|a| a == "--friend-requests");
+    let friend_msg = flag_value(&args, "--friend-msg").unwrap_or_default();
+    let friend_request: Option<(chat::FriendRequestAction, String)> =
+        flag_value(&args, "--send-friend-request")
+            .map(|uid| (chat::FriendRequestAction::Send, uid))
+            .or_else(|| {
+                flag_value(&args, "--accept-friend-request")
+                    .map(|uid| (chat::FriendRequestAction::Accept, uid))
+            })
+            .or_else(|| {
+                flag_value(&args, "--reject-friend-request")
+                    .map(|uid| (chat::FriendRequestAction::Reject, uid))
+            })
+            .or_else(|| {
+                flag_value(&args, "--undo-friend-request")
+                    .map(|uid| (chat::FriendRequestAction::Undo, uid))
+            });
+    if search_phone.is_some()
+        || search_oa.is_some()
+        || friend_status_uid.is_some()
+        || list_friend_requests
+        || friend_request.is_some()
+    {
+        if !std::path::Path::new("session.json").exists() {
+            anyhow::bail!("Chưa đăng nhập — hãy mở olaz và đăng nhập trước khi dùng lệnh này");
+        }
+        let mut search_session = Session::new(false, false, false)?;
+        search_session.load_from_file("session.json")?;
+        if search_session.login.is_none() {
+            anyhow::bail!("Chưa đăng nhập — hãy mở olaz và đăng nhập trước khi dùng lệnh này");
+        }
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()?;
+        runtime.block_on(async move {
+            if let Some(phone) = &search_phone {
+                let r = chat::find_user_by_phone(&search_session, phone).await?;
+                println!("Số điện thoại: {}", r.phone);
+                println!("ID người dùng: {}", r.user_id);
+                println!("Tên hiển thị: {}", r.display_name);
+                println!("Tên Zalo: {}", r.zalo_name);
+                if !r.status.is_empty() {
+                    println!("Trạng thái: {}", r.status);
+                }
+                println!("Quan hệ: {}", friendship_label(r.friendship));
+                if !r.avatar.is_empty() {
+                    println!("Ảnh đại diện: {}", r.avatar);
+                }
+            }
+            if let Some(oa_id) = &search_oa {
+                let r = chat::find_oa_by_id(&search_session, oa_id).await?;
+                println!("OA id: {}", r.oa_id);
+                println!("Tên hiển thị: {}", r.display_name);
+                println!("Tên Zalo: {}", r.zalo_name);
+                match r.is_oa {
+                    Some(true) => println!("Loại: Official Account (OA)"),
+                    Some(false) => println!("Loại: Tài khoản người dùng thường"),
+                    None => println!("Loại: Chưa rõ"),
+                }
+                if !r.status.is_empty() {
+                    println!("Trạng thái: {}", r.status);
+                }
+                if !r.avatar.is_empty() {
+                    println!("Ảnh đại diện: {}", r.avatar);
+                }
+            }
+            if list_friend_requests {
+                for incoming in [true, false] {
+                    let label = if incoming {
+                        "Lời mời kết bạn đến"
+                    } else {
+                        "Lời mời đã gửi"
+                    };
+                    match chat::get_friend_request_list(&search_session, incoming).await {
+                        Ok(entries) => {
+                            println!("{label}: {} mục", entries.len());
+                            for e in &entries {
+                                println!(
+                                    "  {} · ID {} · {}",
+                                    e.display_name, e.user_id, e.message
+                                );
+                            }
+                        }
+                        Err(err) => println!("{label}: không lấy được ({err})"),
+                    }
+                }
+            }
+            if let Some(uid) = &friend_status_uid {
+                let st = chat::check_friendship_status(&search_session, uid).await?;
+                println!("ID người dùng: {uid}");
+                println!("Quan hệ: {}", friendship_label(st));
+            }
+            if let Some((action, uid)) = &friend_request {
+                use chat::FriendRequestAction::*;
+                let before = chat::check_friendship_status(&search_session, uid).await?;
+                if !action.allows(before) {
+                    anyhow::bail!(
+                        "Không thể thực hiện thao tác này: quan hệ hiện tại là {}",
+                        friendship_label(before)
+                    );
+                }
+                match action {
+                    Send => {
+                        chat::send_friend_request(&search_session, uid, &friend_msg).await?;
+                        println!("Đã gửi lời mời kết bạn tới {uid}");
+                    }
+                    Accept => {
+                        chat::accept_friend_request(&search_session, uid).await?;
+                        println!("Đã chấp nhận lời mời kết bạn từ {uid}");
+                    }
+                    Reject => {
+                        chat::reject_friend_request(&search_session, uid).await?;
+                        println!("Đã từ chối lời mời kết bạn từ {uid}");
+                    }
+                    Undo => {
+                        chat::undo_friend_request(&search_session, uid).await?;
+                        println!("Đã hủy lời mời kết bạn đã gửi tới {uid}");
+                    }
+                }
+                let after = chat::check_friendship_status(&search_session, uid)
+                    .await
+                    .unwrap_or(chat::FriendshipStatus::Unknown);
+                println!("Quan hệ hiện tại: {}", friendship_label(after));
+            }
+            Ok::<(), anyhow::Error>(())
+        })?;
         return Ok(());
     }
     std::panic::set_hook(Box::new(|info| {

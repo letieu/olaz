@@ -40,6 +40,9 @@ impl ZaloGpuiApp {
                 PaletteFolder::Later => "later",
                 PaletteFolder::Messages => "messages",
                 PaletteFolder::Presets => "presets",
+                PaletteFolder::FindPhone => "find by phone",
+                PaletteFolder::FindOa => "find OA",
+                PaletteFolder::FriendRequests => "friend requests",
                 PaletteFolder::None => "",
             }
         };
@@ -60,6 +63,14 @@ impl ZaloGpuiApp {
                     .text_color(theme.muted_foreground)
                     .child(if self.palette_save_preset {
                         "Type a name, then enter to save · esc cancel"
+                    } else if self.palette_folder == PaletteFolder::FindPhone {
+                        "Type a phone number, then enter to search · esc back"
+                    } else if self.palette_folder == PaletteFolder::FindOa {
+                        "Type an OA id, then enter to search · esc back"
+                    } else if self.palette_folder == PaletteFolder::Presets {
+                        "enter insert · ctrl-d delete · @name in composer · files live in presets/"
+                    } else if self.palette_folder == PaletteFolder::FriendRequests {
+                        "Select a conversation to check / manage its friend request · esc back"
                     } else {
                         "No results"
                     }),
@@ -273,6 +284,7 @@ impl ZaloGpuiApp {
         let tabs = [
             (SettingsTab::Appearance, "Appearance"),
             (SettingsTab::Chat, "Chat"),
+            (SettingsTab::Presets, "Presets"),
             (SettingsTab::Privacy, "Privacy"),
             (SettingsTab::About, "About"),
         ];
@@ -311,6 +323,9 @@ impl ZaloGpuiApp {
                     .when(!selected, |this| this.hover(|s| s.bg(theme.list_hover)))
                     .on_click(cx.listener(move |this, _, _, cx| {
                         this.settings_tab = tab;
+                        if tab == SettingsTab::Presets {
+                            this.refresh_file_presets();
+                        }
                         cx.notify();
                     }))
                     .child(
@@ -361,6 +376,7 @@ impl ZaloGpuiApp {
                     .child(match self.settings_tab {
                         SettingsTab::Appearance => "Appearance",
                         SettingsTab::Chat => "Chat",
+                        SettingsTab::Presets => "Presets",
                         SettingsTab::Privacy => "Privacy",
                         SettingsTab::About => "About",
                     }),
@@ -608,6 +624,47 @@ impl ZaloGpuiApp {
                             })),
                     );
             }
+            SettingsTab::Presets => {
+                let path = std::env::current_dir()
+                    .unwrap_or_default()
+                    .join(super::super::preset_dir())
+                    .display()
+                    .to_string();
+                content = content
+                    .child(
+                        div()
+                            .text_size(fs(12.))
+                            .text_color(theme.muted_foreground)
+                            .child(
+                                "Presets are plain files: one file per preset, named after the preset. Add or edit them with any editor — changes are picked up automatically. In the composer, type @name then \u{2191}\u{2193} and tab to insert. To save the current composer as a preset, use the Presets button in the composer.",
+                            ),
+                    )
+                    .child(
+                        div()
+                            .pt_2()
+                            .text_size(fs(12.))
+                            .text_color(theme.muted_foreground)
+                            .child("FOLDER"),
+                    )
+                    .child(self.chip(&theme, path))
+                    .child(
+                        h_flex().w_full().gap_2().items_center().child(
+                            Button::new("settings-preset-open-folder")
+                                .ghost()
+                                .xsmall()
+                                .label("Open folder")
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    this.open_preset_dir(cx)
+                                })),
+                        ),
+                    )
+                    .child(
+                        div()
+                            .text_size(fs(12.))
+                            .text_color(theme.muted_foreground)
+                            .child(format!("{} presets saved", self.merged_presets().len())),
+                    );
+            }
             SettingsTab::Privacy => {
                 content = content
                     .child(
@@ -818,6 +875,8 @@ impl ZaloGpuiApp {
                     .child(group_title("NAVIGATION & INBOX"))
                     .child(row("Jump to anything", "space space  ⌘K  ⌘F"))
                     .child(row("Command mode", ":"))
+                    .child(row("Find user by phone / OA by id", ": find"))
+                    .child(row("Friend requests (send/accept/reject/cancel)", ": friend"))
                     .child(row("Keyboard shortcuts", "?"))
                     .child(row("Settings", "⌘,"))
                     .child(row("Next / previous unread conversation", ".  ,"))
@@ -836,11 +895,12 @@ impl ZaloGpuiApp {
                     .child(row("Search messages in conversation", "/"))
                     .child(row("Follow quoted message", "gd"))
                     .child(row("View image larger", "K"))
+                    .child(row("In image viewer: copy image / open externally", "y  o"))
                     .child(row("Submit search / cancel command line", "↵  esc"))
                     .child(row("Next / previous match (after search)", "n  N"))
                     .child(row("Write message", "i"))
                     .child(row("Reply to selected line", "r"))
-                    .child(row("Copy selected line", "y"))
+                    .child(row("Copy selected line (image messages copy the image)", "y"))
                     .child(row("Visual select messages (motions extend, y copies)", "v"))
                     .child(row("React prompt (↵ toggles 👍)", "R  gr"))
                     .child(row("Move in reaction panel", "h j k l"))
@@ -857,6 +917,7 @@ impl ZaloGpuiApp {
                     .child(row("Attach files", "⇧⌘A"))
                     .child(row("Paste image / files", "⌘V"))
                     .child(row("Save composer as preset", "ctrl-s"))
+                    .child(row("Insert preset by name", "@name  ↑↓  tab"))
                     .child(row("Reply to latest message", "⇧⌘R"))
                     .child(group_title("INTERFACE"))
                     .child(row("Toggle info panel", "⌘I"))
@@ -898,11 +959,35 @@ impl ZaloGpuiApp {
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .child(content)
             .child(
-                div()
-                    .font_family(theme.mono_font_family.clone())
-                    .text_size(fs(12.))
-                    .text_color(theme.muted_foreground)
-                    .child("Esc / q close"),
+                h_flex()
+                    .gap_2()
+                    .child(
+                        Button::new("image-copy")
+                            .ghost()
+                            .xsmall()
+                            .label("Copy image (y)")
+                            .on_click(cx.listener(|this, _, window, cx| {
+                                this.copy_viewed_image(window, cx)
+                            })),
+                    )
+                    .child(
+                        Button::new("image-open-external")
+                            .ghost()
+                            .xsmall()
+                            .label("Open external (o)")
+                            .on_click(cx.listener(|this, _, window, cx| {
+                                this.open_viewed_image_external(window, cx)
+                            })),
+                    )
+                    .child(
+                        Button::new("image-close")
+                            .ghost()
+                            .xsmall()
+                            .label("Close (Esc)")
+                            .on_click(cx.listener(|this, _, window, cx| {
+                                this.close_overlay(window, cx)
+                            })),
+                    ),
             )
             .into_any_element()
     }
