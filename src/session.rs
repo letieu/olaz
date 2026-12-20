@@ -1301,7 +1301,7 @@ impl Session {
         let raw = std::fs::read_to_string(path)?;
         let opened = crate::session_vault::open_session_json(&raw)?;
         let saved: SavedSession = serde_json::from_str(opened.plaintext.as_str())?;
-        if opened.was_legacy_plaintext {
+        if opened.was_legacy_plaintext || opened.was_legacy_format {
             if let Ok(sealed) = crate::session_vault::seal_session_json(opened.plaintext.as_bytes())
             {
                 let _ = crate::data_dir::write_private_atomic(std::path::Path::new(path), &sealed);

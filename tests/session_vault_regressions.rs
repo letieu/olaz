@@ -77,6 +77,23 @@ fn repeated_seals_use_fresh_nonces_and_fail_closed_on_tamper() {
 }
 
 #[test]
+fn legacy_ctdozlite_envelope_is_detected_as_vault_not_plaintext() {
+    // Pre-rename installed builds sealed `session.json` with `ctdozlite_vault_v`.
+    // It must be routed to vault decryption (fail-closed here, since this fixture's
+    // key/AAD are the current generation's), never treated as legacy plaintext —
+    // that misparse is what made `cargo run` ask for a fresh login.
+    let plain = json!({ "login": { "uin": "1000000000000000004" } }).to_string();
+    let sealed = String::from_utf8(seal_session_json(plain.as_bytes()).expect("seal")).unwrap();
+    let mut env: serde_json::Value = serde_json::from_str(&sealed).unwrap();
+    let version = env["olaz_vault_v"].take();
+    env["ctdozlite_vault_v"] = version;
+    let legacy_envelope = env.to_string();
+
+    assert!(is_vault_envelope(&legacy_envelope));
+    assert!(open_session_json(&legacy_envelope).is_err());
+}
+
+#[test]
 fn legacy_plaintext_session_loads_and_upgrades_in_place() {
     let dir = tempfile::tempdir().expect("tempdir");
     let path = dir.path().join("session.json");

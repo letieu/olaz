@@ -20,11 +20,39 @@ use zeroize::Zeroizing;
 pub const VAULT_VERSION: u32 = 1;
 
 const VAULT_AAD_PREFIX: &str = "olaz-session-vault-v1";
+/// Pre-rename (`ctdozlite`) AAD prefix. Builds from before the rename sealed sessions with
+/// it and a different keychain service / machine-KEK domain, so the current build must
+/// still be able to open those envelopes (and re-seal them as current) instead of
+/// misreading them as plaintext and asking the user to log in again.
+const LEGACY_VAULT_AAD_PREFIX: &str = "ctdozlite-session-vault-v1";
 const NONCE_LEN: usize = 12;
 const KEY_LEN: usize = 32;
 
+/// Which brand generation sealed an envelope: current `olaz_*` identifiers or the
+/// pre-rename `ctdozlite_*` ones. Only decryption differs; sealing is always current.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum VaultKind {
+    Current,
+    LegacyCtdoz,
+}
+
+impl VaultKind {
+    fn aad_prefix(self) -> &'static str {
+        match self {
+            Self::Current => VAULT_AAD_PREFIX,
+            Self::LegacyCtdoz => LEGACY_VAULT_AAD_PREFIX,
+        }
+    }
+
+    fn is_legacy(self) -> bool {
+        matches!(self, Self::LegacyCtdoz)
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 struct VaultEnvelope {
+    // Serializes as `olaz_vault_v`; legacy envelopes carry `ctdozlite_vault_v`.
+    #[serde(alias = "ctdozlite_vault_v")]
     olaz_vault_v: u32,
     backend: String,
     nonce_b64: String,
@@ -38,21 +66,27 @@ pub struct OpenedSession {
     pub plaintext: Zeroizing<String>,
     /// `true` when the file on disk was a legacy unencrypted plaintext JSON session.
     pub was_legacy_plaintext: bool,
+    /// `true` when the file was a pre-rename (`ctdozlite`) vault envelope.
+    pub was_legacy_format: bool,
 }
 
 fn fill_csprng(dst: &mut [u8]) -> Result<()> {
     getrandom::fill(dst).map_err(|e| anyhow::anyhow!("OS CSPRNG error: {e}"))
 }
 
-fn envelope_aad(backend: &str) -> Vec<u8> {
-    format!("{VAULT_AAD_PREFIX}|{backend}").into_bytes()
+fn envelope_aad(kind: VaultKind, backend: &str) -> Vec<u8> {
+    format!("{}|{backend}", kind.aad_prefix()).into_bytes()
 }
 
 /// Return `true` when `raw` looks like an encrypted olaz session vault envelope.
 pub fn is_vault_envelope(raw: &str) -> bool {
     serde_json::from_str::<Value>(raw)
         .ok()
-        .and_then(|v| v.get("olaz_vault_v").cloned())
+        .and_then(|v| {
+            v.get("olaz_vault_v")
+                .or_else(|| v.get("ctdozlite_vault_v"))
+                .cloned()
+        })
         .is_some()
 }
 
@@ -64,7 +98,7 @@ pub fn seal_session_json(plaintext_json: &[u8]) -> Result<Vec<u8>> {
     fill_csprng(&mut nonce)?;
 
     let (backend, wrapped_key) = wrap_dek(&*dek)?;
-    let aad = envelope_aad(&backend);
+    let aad = envelope_aad(VaultKind::Current, &backend);
     let cipher = Aes256Gcm::new_from_slice(&*dek)
         .map_err(|_| anyhow::anyhow!("không khởi tạo được bộ mã hóa AES-256-GCM"))?;
     let ciphertext = cipher
@@ -95,12 +129,18 @@ pub fn open_session_json(raw: &str) -> Result<OpenedSession> {
         bail!("tệp phiên đăng nhập rỗng");
     }
     let val: Value = serde_json::from_str(trimmed).context("tệp phiên không phải JSON hợp lệ")?;
-    if val.get("olaz_vault_v").is_none() {
+    if val.get("olaz_vault_v").is_none() && val.get("ctdozlite_vault_v").is_none() {
         return Ok(OpenedSession {
             plaintext: Zeroizing::new(raw.to_string()),
             was_legacy_plaintext: true,
+            was_legacy_format: false,
         });
     }
+    let kind = if val.get("olaz_vault_v").is_some() {
+        VaultKind::Current
+    } else {
+        VaultKind::LegacyCtdoz
+    };
 
     let env: VaultEnvelope =
         serde_json::from_value(val).context("cấu trúc tệp phiên mã hóa không hợp lệ")?;
@@ -124,10 +164,10 @@ pub fn open_session_json(raw: &str) -> Result<OpenedSession> {
         .decode(env.ciphertext_b64.trim())
         .context("nội dung phiên mã hóa không hợp lệ")?;
 
-    let dek = unwrap_dek(&env.backend, &wrapped_key).context(
+    let dek = unwrap_dek(kind, &env.backend, &wrapped_key).context(
         "không thể giải mã phiên trên máy/tài khoản hệ điều hành này — vui lòng đăng nhập lại",
     )?;
-    let aad = envelope_aad(&env.backend);
+    let aad = envelope_aad(kind, &env.backend);
     let cipher = Aes256Gcm::new_from_slice(&*dek)
         .map_err(|_| anyhow::anyhow!("khóa giải mã phiên không hợp lệ"))?;
     let plaintext_bytes = Zeroizing::new(
@@ -150,6 +190,7 @@ pub fn open_session_json(raw: &str) -> Result<OpenedSession> {
     Ok(OpenedSession {
         plaintext: Zeroizing::new(plaintext_str),
         was_legacy_plaintext: false,
+        was_legacy_format: kind.is_legacy(),
     })
 }
 
@@ -171,7 +212,7 @@ pub fn read_session_uin(path: &Path) -> Option<String> {
 
 #[cfg(target_os = "windows")]
 mod platform {
-    use super::{KEY_LEN, VAULT_AAD_PREFIX};
+    use super::{KEY_LEN, VaultKind};
     use anyhow::{bail, Result};
     use std::ptr::{null, null_mut};
     use zeroize::Zeroizing;
@@ -214,7 +255,7 @@ mod platform {
     }
 
     pub fn wrap_dek(dek: &[u8; KEY_LEN]) -> Result<(String, Vec<u8>)> {
-        let mut entropy = VAULT_AAD_PREFIX.as_bytes().to_vec();
+        let mut entropy = VaultKind::Current.aad_prefix().as_bytes().to_vec();
         let data_in = CryptIntegerBlob {
             cb_data: dek.len() as u32,
             pb_data: dek.as_ptr() as *mut u8,
@@ -253,11 +294,11 @@ mod platform {
         Ok((BACKEND_DPAPI.to_string(), wrapped))
     }
 
-    pub fn unwrap_dek(backend: &str, wrapped: &[u8]) -> Result<Zeroizing<[u8; KEY_LEN]>> {
+    pub fn unwrap_dek(kind: VaultKind, backend: &str, wrapped: &[u8]) -> Result<Zeroizing<[u8; KEY_LEN]>> {
         if backend != BACKEND_DPAPI {
             bail!("backend kho khóa không khớp trên Windows: {backend}");
         }
-        let mut entropy = VAULT_AAD_PREFIX.as_bytes().to_vec();
+        let mut entropy = kind.aad_prefix().as_bytes().to_vec();
         let data_in = CryptIntegerBlob {
             cb_data: wrapped.len() as u32,
             pb_data: wrapped.as_ptr() as *mut u8,
@@ -305,7 +346,7 @@ mod platform {
 
 #[cfg(not(target_os = "windows"))]
 mod platform {
-    use super::{fill_csprng, KEY_LEN, NONCE_LEN, VAULT_AAD_PREFIX};
+    use super::{fill_csprng, KEY_LEN, NONCE_LEN, VaultKind};
     use aes_gcm::aead::{Aead, KeyInit, Payload};
     use aes_gcm::{Aes256Gcm, Nonce};
     use anyhow::{bail, Result};
@@ -318,12 +359,12 @@ mod platform {
     #[cfg(not(target_os = "macos"))]
     const BACKEND_OS_VAULT: &str = "secret-service-aes256gcm-v1";
 
-    fn wrap_with_kek(kek: &[u8; KEY_LEN], dek: &[u8; KEY_LEN], backend: &str) -> Result<Vec<u8>> {
+    fn wrap_with_kek(kind: VaultKind, kek: &[u8; KEY_LEN], dek: &[u8; KEY_LEN], backend: &str) -> Result<Vec<u8>> {
         let mut wrap_nonce = [0u8; NONCE_LEN];
         fill_csprng(&mut wrap_nonce)?;
         let cipher = Aes256Gcm::new_from_slice(kek)
             .map_err(|_| anyhow::anyhow!("không khởi tạo được KEK"))?;
-        let aad = format!("{VAULT_AAD_PREFIX}|wrap|{backend}");
+        let aad = format!("{}|wrap|{backend}", kind.aad_prefix());
         let ct = cipher
             .encrypt(
                 Nonce::from_slice(&wrap_nonce),
@@ -340,6 +381,7 @@ mod platform {
     }
 
     fn unwrap_with_kek(
+        kind: VaultKind,
         kek: &[u8; KEY_LEN],
         wrapped: &[u8],
         backend: &str,
@@ -350,7 +392,7 @@ mod platform {
         let (nonce, ct) = wrapped.split_at(NONCE_LEN);
         let cipher = Aes256Gcm::new_from_slice(kek)
             .map_err(|_| anyhow::anyhow!("không khởi tạo được KEK"))?;
-        let aad = format!("{VAULT_AAD_PREFIX}|wrap|{backend}");
+        let aad = format!("{}|wrap|{backend}", kind.aad_prefix());
         let plain = Zeroizing::new(
             cipher
                 .decrypt(
@@ -392,12 +434,16 @@ mod platform {
     }
 
     #[cfg(target_os = "macos")]
-    fn load_os_vault_kek() -> Option<Zeroizing<[u8; KEY_LEN]>> {
+    fn load_os_vault_kek(kind: VaultKind) -> Option<Zeroizing<[u8; KEY_LEN]>> {
+        let service = match kind {
+            VaultKind::Current => "net.olaz.olaz.session-vault",
+            VaultKind::LegacyCtdoz => "net.ctdo.ctdozlite.session-vault",
+        };
         let out = std::process::Command::new("/usr/bin/security")
             .args([
                 "find-generic-password",
                 "-s",
-                "net.olaz.olaz.session-vault",
+                service,
                 "-a",
                 "master-key-v1",
                 "-w",
@@ -430,12 +476,16 @@ mod platform {
     }
 
     #[cfg(not(target_os = "macos"))]
-    fn load_os_vault_kek() -> Option<Zeroizing<[u8; KEY_LEN]>> {
+    fn load_os_vault_kek(kind: VaultKind) -> Option<Zeroizing<[u8; KEY_LEN]>> {
+        let service = match kind {
+            VaultKind::Current => "olaz-session-vault",
+            VaultKind::LegacyCtdoz => "ctdozlite-session-vault",
+        };
         let out = std::process::Command::new("secret-tool")
             .args([
                 "lookup",
                 "service",
-                "olaz-session-vault",
+                service,
                 "account",
                 "master-key-v1",
             ])
@@ -506,10 +556,13 @@ mod platform {
         Ok(format!("{hw_id}|{uid}|{home}").into_bytes())
     }
 
-    fn derive_machine_kek() -> Result<Zeroizing<[u8; KEY_LEN]>> {
+    fn derive_machine_kek(kind: VaultKind) -> Result<Zeroizing<[u8; KEY_LEN]>> {
         let identity = machine_identity_bytes()?;
         let mut h = Sha256::new();
-        h.update(b"olaz-machine-kek-v1|");
+        h.update(match kind {
+            VaultKind::Current => b"olaz-machine-kek-v1|".as_slice(),
+            VaultKind::LegacyCtdoz => b"ctdozlite-machine-kek-v1|".as_slice(),
+        });
         h.update(&identity);
         let digest = h.finalize();
         let mut key = Zeroizing::new([0u8; KEY_LEN]);
@@ -518,30 +571,30 @@ mod platform {
     }
 
     pub fn wrap_dek(dek: &[u8; KEY_LEN]) -> Result<(String, Vec<u8>)> {
-        if let Some(kek) = load_os_vault_kek() {
-            let wrapped = wrap_with_kek(&kek, dek, BACKEND_OS_VAULT)?;
+        if let Some(kek) = load_os_vault_kek(VaultKind::Current) {
+            let wrapped = wrap_with_kek(VaultKind::Current, &kek, dek, BACKEND_OS_VAULT)?;
             return Ok((BACKEND_OS_VAULT.to_string(), wrapped));
         }
         let mut fresh = Zeroizing::new([0u8; KEY_LEN]);
         if fill_csprng(&mut *fresh).is_ok() && store_os_vault_kek(&fresh) {
-            let wrapped = wrap_with_kek(&fresh, dek, BACKEND_OS_VAULT)?;
+            let wrapped = wrap_with_kek(VaultKind::Current, &fresh, dek, BACKEND_OS_VAULT)?;
             return Ok((BACKEND_OS_VAULT.to_string(), wrapped));
         }
-        let machine_kek = derive_machine_kek()?;
-        let wrapped = wrap_with_kek(&machine_kek, dek, BACKEND_MACHINE)?;
+        let machine_kek = derive_machine_kek(VaultKind::Current)?;
+        let wrapped = wrap_with_kek(VaultKind::Current, &machine_kek, dek, BACKEND_MACHINE)?;
         Ok((BACKEND_MACHINE.to_string(), wrapped))
     }
 
-    pub fn unwrap_dek(backend: &str, wrapped: &[u8]) -> Result<Zeroizing<[u8; KEY_LEN]>> {
+    pub fn unwrap_dek(kind: VaultKind, backend: &str, wrapped: &[u8]) -> Result<Zeroizing<[u8; KEY_LEN]>> {
         if backend == BACKEND_OS_VAULT {
-            let Some(kek) = load_os_vault_kek() else {
+            let Some(kek) = load_os_vault_kek(kind) else {
                 bail!("không tìm thấy khóa chủ trong kho khóa hệ điều hành");
             };
-            return unwrap_with_kek(&kek, wrapped, backend);
+            return unwrap_with_kek(kind, &kek, wrapped, backend);
         }
         if backend == BACKEND_MACHINE {
-            let machine_kek = derive_machine_kek()?;
-            return unwrap_with_kek(&machine_kek, wrapped, backend);
+            let machine_kek = derive_machine_kek(kind)?;
+            return unwrap_with_kek(kind, &machine_kek, wrapped, backend);
         }
         bail!("backend kho khóa không hợp lệ: {backend}");
     }
@@ -551,6 +604,6 @@ fn wrap_dek(dek: &[u8; KEY_LEN]) -> Result<(String, Vec<u8>)> {
     platform::wrap_dek(dek)
 }
 
-fn unwrap_dek(backend: &str, wrapped: &[u8]) -> Result<Zeroizing<[u8; KEY_LEN]>> {
-    platform::unwrap_dek(backend, wrapped)
+fn unwrap_dek(kind: VaultKind, backend: &str, wrapped: &[u8]) -> Result<Zeroizing<[u8; KEY_LEN]>> {
+    platform::unwrap_dek(kind, backend, wrapped)
 }

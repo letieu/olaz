@@ -213,7 +213,8 @@ fn main() -> Result<()> {
     }
 
     let _session_restored = if !force_logout {
-        if let Ok(_) = s.load_from_file("session.json") {
+        match s.load_from_file("session.json") {
+            Ok(_) if s.login.is_some() => {
             if let Some(li) = &s.login {
                 let name = if li.display_name.is_empty() {
                     "Zalo User"
@@ -228,8 +229,14 @@ fn main() -> Result<()> {
             } else {
                 false
             }
-        } else {
-            false
+            }
+            Ok(_) => false,
+            Err(e) => {
+                if std::path::Path::new("session.json").exists() {
+                    eprintln!("⚠️ Không mở được session.json đã lưu: {e:#} (sẽ yêu cầu đăng nhập lại)");
+                }
+                false
+            }
         }
     } else {
         false

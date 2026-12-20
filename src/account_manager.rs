@@ -95,7 +95,7 @@ fn refresh_session_snapshot_unlocked(data_dir: &Path, uin: &str) -> Result<bool>
         return Ok(false);
     }
     std::fs::create_dir_all(accounts_dir_in(data_dir))?;
-    let out_bytes = if opened.was_legacy_plaintext {
+    let out_bytes = if opened.was_legacy_plaintext || opened.was_legacy_format {
         crate::session_vault::seal_session_json(opened.plaintext.as_bytes())?
     } else {
         raw.into_bytes()
@@ -492,7 +492,7 @@ fn save_current_account_snapshot_unlocked(data_dir: &Path, uin: &str) -> Result<
                         .map(str::to_string)
                 });
             if owner.as_deref() == Some(uin) {
-                let out_bytes = if opened.was_legacy_plaintext {
+                let out_bytes = if opened.was_legacy_plaintext || opened.was_legacy_format {
                     crate::session_vault::seal_session_json(opened.plaintext.as_bytes())?
                 } else {
                     raw.into_bytes()
@@ -599,7 +599,7 @@ pub fn switch_to_account(current_uin: &str, target_uin: &str) -> Result<()> {
     }
     let raw = std::fs::read_to_string(&target_session)?;
     let opened = crate::session_vault::open_session_json(&raw)?;
-    let out_bytes = if opened.was_legacy_plaintext {
+    let out_bytes = if opened.was_legacy_plaintext || opened.was_legacy_format {
         crate::session_vault::seal_session_json(opened.plaintext.as_bytes())?
     } else {
         raw.into_bytes()
