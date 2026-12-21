@@ -4856,6 +4856,8 @@ pub(super) fn spawn_session_worker(session: Session, gui_tx: GuiTx, wake_ctx: Wa
                                 let event = match crate::chat::find_user_by_phone(&s, &phone).await {
                                     Ok(r) => GuiEvent::UserLookupFinished {
                                         user_id: r.user_id.clone(),
+                                        display_name: r.display_name.clone(),
+                                        avatar: r.avatar.clone(),
                                         message: format!(
                                             "Found {} · {:?} · ID {}",
                                             r.display_name, r.friendship, r.user_id
@@ -4885,6 +4887,8 @@ pub(super) fn spawn_session_worker(session: Session, gui_tx: GuiTx, wake_ctx: Wa
                                         };
                                         GuiEvent::UserLookupFinished {
                                             user_id: r.oa_id.clone(),
+                                            display_name: r.display_name.clone(),
+                                            avatar: r.avatar.clone(),
                                             message: format!(
                                                 "Found {} · {kind} · OA ID {}",
                                                 r.display_name, r.oa_id

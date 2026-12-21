@@ -23,16 +23,40 @@ pub const POLL_SECS: u64 = 4;
 /// NSTextInputContext while a native IMK input method such as Vietnamese Simple Telex is active)
 /// from stderr while forwarding every other line unchanged.
 #[cfg(target_os = "macos")]
-fn quiet_appkit_input_noise() {
-    use std::ffi::c_int;
-    extern "C" {
-        fn pipe(fds: *mut c_int) -> c_int;
-        fn dup(fd: c_int) -> c_int;
-        fn dup2(old: c_int, new: c_int) -> c_int;
-        fn close(fd: c_int) -> c_int;
-        fn read(fd: c_int, buf: *mut u8, count: usize) -> isize;
-        fn write(fd: c_int, buf: *const u8, count: usize) -> isize;
+extern "C" {
+    fn pipe(fds: *mut std::ffi::c_int) -> std::ffi::c_int;
+    fn dup(fd: std::ffi::c_int) -> std::ffi::c_int;
+    fn dup2(old: std::ffi::c_int, new: std::ffi::c_int) -> std::ffi::c_int;
+    fn close(fd: std::ffi::c_int) -> std::ffi::c_int;
+    fn read(fd: std::ffi::c_int, buf: *mut u8, count: usize) -> isize;
+    fn write(fd: std::ffi::c_int, buf: *const u8, count: usize) -> isize;
+}
+
+#[cfg(target_os = "macos")]
+struct StderrQuietGuard {
+    saved: std::ffi::c_int,
+    handle: Option<std::thread::JoinHandle<()>>,
+}
+
+#[cfg(target_os = "macos")]
+impl Drop for StderrQuietGuard {
+    fn drop(&mut self) {
+        if let Some(handle) = self.handle.take() {
+            // Restore stderr and close the pipe writer so the reader drains and exits.
+            unsafe {
+                dup2(self.saved, 2);
+            }
+            let _ = handle.join();
+            unsafe {
+                close(self.saved);
+            }
+        }
     }
+}
+
+#[cfg(target_os = "macos")]
+fn quiet_appkit_input_noise() -> Option<StderrQuietGuard> {
+    use std::ffi::c_int;
     const NOISE: &str = "getApplicationProperty: called with invalid property";
     fn write_all(fd: c_int, mut bytes: &[u8]) {
         while !bytes.is_empty() {
@@ -47,23 +71,23 @@ fn quiet_appkit_input_noise() {
     unsafe {
         let mut fds = [0 as c_int; 2];
         if pipe(fds.as_mut_ptr()) != 0 {
-            return;
+            return None;
         }
         let saved = dup(2);
         if saved < 0 {
             close(fds[0]);
             close(fds[1]);
-            return;
+            return None;
         }
         if dup2(fds[1], 2) < 0 {
             close(fds[0]);
             close(fds[1]);
             close(saved);
-            return;
+            return None;
         }
         close(fds[1]);
         let read_fd = fds[0];
-        std::thread::spawn(move || {
+        let handle = std::thread::spawn(move || {
             let mut pending: Vec<u8> = Vec::new();
             let mut buf = [0u8; 4096];
             loop {
@@ -83,6 +107,10 @@ fn quiet_appkit_input_noise() {
                 write_all(saved, &pending);
             }
         });
+        Some(StderrQuietGuard {
+            saved,
+            handle: Some(handle),
+        })
     }
 }
 
@@ -113,7 +141,7 @@ fn friendship_label(status: chat::FriendshipStatus) -> &'static str {
 
 fn main() -> Result<()> {
     #[cfg(target_os = "macos")]
-    quiet_appkit_input_noise();
+    let _stderr_guard = quiet_appkit_input_noise();
     let args: Vec<String> = std::env::args().skip(1).collect();
     if args.iter().any(|a| a == "--version" || a == "-V") {
         println!("olaz v{}", env!("CARGO_PKG_VERSION"));

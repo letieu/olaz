@@ -248,6 +248,8 @@ pub enum GuiEvent {
     /// `friendship` is `Some` only for the phone lookup (OA lookups have none).
     UserLookupFinished {
         user_id: String,
+        display_name: String,
+        avatar: String,
         message: String,
         friendship: Option<crate::chat::FriendshipStatus>,
     },

@@ -128,8 +128,10 @@ impl ZaloGpuiApp {
             }
         }
         if let Some(thread_id) = self.pending_open_thread.take() {
+            let focus = self.pending_open_focus;
+            self.pending_open_focus = FocusTarget::Keep;
             if let Some(idx) = self.threads.iter().position(|t| t.id == thread_id) {
-                self.select_thread(idx, window, cx, FocusTarget::Keep, false);
+                self.select_thread(idx, window, cx, focus, false);
             }
         }
         if self.pending_composer_sync {
@@ -326,27 +328,48 @@ impl ZaloGpuiApp {
                 div()
                     .flex_none()
                     .text_size(fs(13.))
-                    .text_color(theme.muted_foreground)
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .text_color(bright_fg(theme))
                     .child(APP_NAME),
             )
             .child(
                 div()
                     .flex_none()
-                    .text_color(if queue.is_empty() {
-                        theme.muted_foreground
-                    } else {
-                        theme.danger
-                    })
-                    .child(format!("inbox {}", queue.len())),
+                    .w(px(1.))
+                    .h(px(14.))
+                    .bg(strong_border(theme).opacity(0.5)),
             );
         if queue.is_empty() {
             row = row.child(
-                div()
+                h_flex()
                     .flex_none()
+                    .items_center()
+                    .gap_1p5()
                     .text_color(theme.muted_foreground)
+                    .child("inbox 0")
                     .child("clear"),
             );
         } else {
+            row = row.child(
+                h_flex()
+                    .flex_none()
+                    .items_center()
+                    .gap_1p5()
+                    .child(
+                        div()
+                            .flex_none()
+                            .size(px(6.))
+                            .rounded(px(999.))
+                            .bg(theme.danger),
+                    )
+                    .child(div().text_color(theme.foreground).child("inbox"))
+                    .child(
+                        div()
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_color(theme.danger)
+                            .child(queue.len().to_string()),
+                    ),
+            );
             for &idx in queue.iter().take(shown) {
                 let thread = &self.threads[idx];
                 let selected = self.selected_thread_id.as_deref() == Some(thread.id.as_str());
@@ -362,12 +385,11 @@ impl ZaloGpuiApp {
                         .flex_none()
                         .items_center()
                         .gap_1()
-                        .px_2()
-                        .py_0p5()
+                        .px_1()
                         .rounded(px(4.))
-                        .cursor_pointer()
                         .when(selected, |this| this.bg(palette_sel_bg(theme)))
-                        .when(!selected, |this| this.hover(|s| s.bg(theme.sidebar)))
+                        .when(!selected, |this| this.hover(|s| s.bg(theme.list_hover)))
+                        .cursor_pointer()
                         .on_click(cx.listener(move |this, _, window, cx| {
                             this.record_jump();
                             this.select_thread_by_id(
@@ -416,39 +438,6 @@ impl ZaloGpuiApp {
                 );
             }
         }
-        row = row
-            .child(div().flex_1())
-            .child(
-                Button::new("toggle-tree")
-                    .ghost()
-                    .xsmall()
-                    .icon(if self.tree_open {
-                        IconName::PanelLeftClose
-                    } else {
-                        IconName::PanelLeftOpen
-                    })
-                    .tooltip(if self.tree_open {
-                        "Hide sidebar"
-                    } else {
-                        "Show sidebar"
-                    })
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        this.tree_open = !this.tree_open;
-                        cx.notify();
-                    })),
-            )
-            .child(
-                Button::new("toggle-info-panel")
-                    .ghost()
-                    .xsmall()
-                    .icon(if self.info_open {
-                        IconName::PanelRightClose
-                    } else {
-                        IconName::PanelRightOpen
-                    })
-                    .tooltip("Toggle info panel (⌘I)")
-                    .on_click(cx.listener(|this, _, _, cx| this.toggle_info(cx))),
-            );
         TitleBar::new().child(row).into_any_element()
     }
 
@@ -737,6 +726,37 @@ impl ZaloGpuiApp {
                             .text_size(fs(12.))
                             .text_color(theme.foreground)
                             .child(user_label),
+                    )
+                    .child(
+                        Button::new("toggle-tree")
+                            .ghost()
+                            .xsmall()
+                            .icon(if self.tree_open {
+                                IconName::PanelLeftClose
+                            } else {
+                                IconName::PanelLeftOpen
+                            })
+                            .tooltip(if self.tree_open {
+                                "Hide sidebar"
+                            } else {
+                                "Show sidebar"
+                            })
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.tree_open = !this.tree_open;
+                                cx.notify();
+                            })),
+                    )
+                    .child(
+                        Button::new("toggle-info-panel")
+                            .ghost()
+                            .xsmall()
+                            .icon(if self.info_open {
+                                IconName::PanelRightClose
+                            } else {
+                                IconName::PanelRightOpen
+                            })
+                            .tooltip("Toggle info panel (⌘I)")
+                            .on_click(cx.listener(|this, _, _, cx| this.toggle_info(cx))),
                     ),
             )
             .into_any_element()

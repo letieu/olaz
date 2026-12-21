@@ -1324,6 +1324,7 @@ pub struct ZaloGpuiApp {
     reaction_inbox: crate::reactions::ReactionInbox,
     _voice_player: Option<crate::audio::VoicePlaybackHandle>,
     pending_open_thread: Option<String>,
+    pending_open_focus: FocusTarget,
     startup_settled: bool,
     window_active: bool,
     notification_response_registered: bool,
@@ -2007,6 +2008,7 @@ impl ZaloGpuiApp {
             reaction_inbox: crate::reactions::ReactionInbox::default(),
             _voice_player: None,
             pending_open_thread: None,
+            pending_open_focus: FocusTarget::Keep,
             startup_settled: false,
             window_active: false,
             notification_response_registered: false,
@@ -3911,22 +3913,44 @@ impl ZaloGpuiApp {
             }
             GuiEvent::UserLookupFinished {
                 user_id,
+                display_name,
+                avatar,
                 message,
                 friendship,
             } => {
+                let phone_lookup = friendship.is_some();
                 if let Some(status) = friendship {
                     self.friend_status.insert(user_id.clone(), status);
                 }
                 self.show_toast(message, false, cx);
-                // Open the conversation when this contact already has one.
+                // Open the conversation when this contact already has one, or
+                // materialize a local stub for a phone lookup so the user can
+                // chat / send a friend request right away.
                 let oa_id = format!("oa_{user_id}");
                 let existing = self
                     .threads
                     .iter()
                     .find(|t| t.id == user_id || t.id == oa_id)
                     .map(|t| t.id.clone());
-                if existing.is_some() {
-                    self.pending_open_thread = existing;
+                let target = match existing {
+                    Some(id) => Some(id),
+                    None if phone_lookup => {
+                        self.ensure_user_thread_stub(&user_id, &display_name, &avatar);
+                        Some(user_id.clone())
+                    }
+                    None => None,
+                };
+                if let Some(thread_id) = target {
+                    if phone_lookup {
+                        self.record_jump();
+                        self.pending_open_focus = FocusTarget::Chat;
+                        if !self.info_open {
+                            self.info_open = true;
+                            self.settings.info_drawer_open = true;
+                            self.settings.save();
+                        }
+                    }
+                    self.pending_open_thread = Some(thread_id);
                 }
             }
             GuiEvent::FriendshipStatusLoaded { user_id, status } => {
@@ -4087,6 +4111,7 @@ impl ZaloGpuiApp {
                 self.status_msg = "Online · Real-time sync".into();
                 self.drafts = load_drafts(&self.user_uin);
                 self.pending_open_thread = None;
+                self.pending_open_focus = FocusTarget::Keep;
                 self.pending_startup_threads = None;
                 self.startup_settled = false;
                 self.publish_known_threads();
@@ -5541,19 +5566,29 @@ impl ZaloGpuiApp {
         pending
     }
 
-    /// Return the index of `entry`'s thread, materializing a local stub
-    /// conversation when the requester has none yet.
-    fn ensure_friend_thread_stub(&mut self, entry: &crate::chat::FriendRequestEntry) -> usize {
-        if let Some(idx) = self.threads.iter().position(|t| t.id == entry.user_id) {
+    /// Return the index of a local 1-1 stub thread for `user_id`, materializing
+    /// it when no conversation exists yet.
+    fn ensure_user_thread_stub(&mut self, user_id: &str, name: &str, avatar: &str) -> usize {
+        if let Some(idx) = self.threads.iter().position(|t| t.id == user_id) {
             return idx;
         }
         self.threads.push(Thread {
-            id: entry.user_id.clone(),
-            name: entry.display_name.clone(),
-            avatar: (!entry.avatar.is_empty()).then(|| entry.avatar.clone()),
+            id: user_id.to_string(),
+            name: if name.trim().is_empty() {
+                user_id.to_string()
+            } else {
+                name.to_string()
+            },
+            avatar: (!avatar.trim().is_empty()).then(|| avatar.to_string()),
             ..Default::default()
         });
         self.threads.len() - 1
+    }
+
+    /// Return the index of `entry`'s thread, materializing a local stub
+    /// conversation when the requester has none yet.
+    fn ensure_friend_thread_stub(&mut self, entry: &crate::chat::FriendRequestEntry) -> usize {
+        self.ensure_user_thread_stub(&entry.user_id, &entry.display_name, &entry.avatar)
     }
 
     fn friend_request_selected(
