@@ -16,7 +16,7 @@ use super::super::theme::{
 };
 use super::super::{
     char_range_to_bytes, copy_flash_strength, emoji_completions, emoji_token_prefix,
-    highlight_ranges, message_key, message_user_reaction, thread_display_name,
+    highlight_ranges, message_key, message_user_reaction, sender_prompt, thread_display_name,
     visual_message_char_range, Mode, ZaloGpuiApp, COPY_FLASH_FRAMES, REACTION_CHOICES,
 };
 use super::photo_request;
@@ -578,7 +578,12 @@ impl ZaloGpuiApp {
         let text_color = theme.foreground;
         let bright = bright_fg(theme);
         let (sender_name, sender_key) = resolve_sender(thread, msg);
-        let sender_tint = sender_color(theme, &sender_key, outgoing);
+        let sender_label = sender_prompt(outgoing, &sender_name);
+        let sender_tint = if outgoing {
+            muted
+        } else {
+            sender_color(theme, &sender_key, false)
+        };
         let unread = !msg.id.is_empty() && thread.unread.unread_ids.contains(&msg.id);
 
         let msg_for_reply = msg.clone();
@@ -781,6 +786,7 @@ impl ZaloGpuiApp {
                         }
                     }
                     kind => {
+                        let open_name = file_name.clone();
                         let icon = match kind {
                             messages::AttachmentKind::Video => IconName::Play,
                             messages::AttachmentKind::Pdf => IconName::FileText,
@@ -801,6 +807,7 @@ impl ZaloGpuiApp {
                         };
                         let url = msg.link_url.clone().unwrap_or_default();
                         let can_open = url.starts_with("http://") || url.starts_with("https://");
+                        let download_dir = self.settings.download_dir.clone();
                         body = body.child(
                             h_flex()
                                 .id(ElementId::Name(format!("file-{}", message_id).into()))
@@ -808,7 +815,13 @@ impl ZaloGpuiApp {
                                 .items_center()
                                 .when(can_open, |this| {
                                     this.cursor_pointer().on_click(move |_, _, cx| {
-                                        cx.open_url(&url);
+                                        let _ = ZaloGpuiApp::send_cmd(
+                                            WorkerCmd::OpenAttachmentFile {
+                                                url: url.clone(),
+                                                file_name: open_name.clone(),
+                                                download_dir: download_dir.clone(),
+                                            },
+                                        );
                                         cx.stop_propagation();
                                     })
                                 })
@@ -982,7 +995,7 @@ impl ZaloGpuiApp {
                     .line_height(px(20.))
                     .font_weight(FontWeight::SEMIBOLD)
                     .text_color(sender_tint)
-                    .child(sender_name),
+                    .child(sender_label),
             )
             .child(body)
             .child(meta_col)

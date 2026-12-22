@@ -326,8 +326,8 @@ impl VoicePlaybackHandle {
     }
 }
 
-/// Open an audio file with the OS default player as fallback when in-app decoding fails.
-pub fn open_file_in_os_default(path: &std::path::Path) {
+/// Open a file with the OS default application. Returns whether launch succeeded.
+pub fn open_file_in_os_default(path: &std::path::Path) -> bool {
     #[cfg(target_os = "windows")]
     {
         #[link(name = "shell32")]
@@ -345,7 +345,7 @@ pub fn open_file_in_os_default(path: &std::path::Path) {
         let path_s = path.display().to_string();
         let mut file: Vec<u16> = path_s.encode_utf16().collect();
         file.push(0);
-        unsafe {
+        let result = unsafe {
             ShellExecuteW(
                 std::ptr::null_mut(),
                 op.as_ptr(),
@@ -353,16 +353,23 @@ pub fn open_file_in_os_default(path: &std::path::Path) {
                 std::ptr::null(),
                 std::ptr::null(),
                 5,
-            );
-        }
+            )
+        };
+        result > 32
     }
     #[cfg(target_os = "macos")]
     {
-        let _ = std::process::Command::new("open").arg(path).spawn();
+        std::process::Command::new("open")
+            .arg(path)
+            .spawn()
+            .is_ok()
     }
     #[cfg(not(any(target_os = "windows", target_os = "macos")))]
     {
-        let _ = std::process::Command::new("xdg-open").arg(path).spawn();
+        std::process::Command::new("xdg-open")
+            .arg(path)
+            .spawn()
+            .is_ok()
     }
 }
 

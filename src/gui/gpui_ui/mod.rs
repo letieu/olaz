@@ -908,6 +908,37 @@ pub fn thread_display_name(is_group: bool, name: &str) -> String {
     }
 }
 
+pub fn sender_prompt(outgoing: bool, name: &str) -> String {
+    if outgoing {
+        "You".to_string()
+    } else if name.trim().is_empty() {
+        "?".to_string()
+    } else {
+        name.to_string()
+    }
+}
+
+pub fn attachment_file_request(msg: &ChatMessage) -> Option<(String, String)> {
+    let kind = messages::classify_attachment(msg)?;
+    if matches!(
+        kind,
+        messages::AttachmentKind::Voice | messages::AttachmentKind::Image
+    ) {
+        return None;
+    }
+    let url = msg
+        .link_url
+        .as_deref()
+        .map(str::trim)
+        .filter(|u| u.starts_with("http://") || u.starts_with("https://"))?;
+    let name = crate::chat::resolve_attachment_file_name(
+        msg.link_title.as_deref(),
+        msg.text.trim(),
+        url,
+    );
+    Some((url.to_string(), name))
+}
+
 pub fn message_text_matches(text: &str, query: &str) -> bool {
     let query = fold_text(query.trim());
     if query.is_empty() {
@@ -2865,13 +2896,16 @@ impl ZaloGpuiApp {
         let Some(idx) = self.selected_thread_index() else {
             return;
         };
-        let request = {
+        let (request, file) = {
             let thread = &self.threads[idx];
             let Some(current) = self.cursor_message_index(thread) else {
                 return;
             };
             let msg = &thread.messages[current];
-            render::sticker_request(msg).or_else(|| render::photo_request(msg))
+            (
+                render::sticker_request(msg).or_else(|| render::photo_request(msg)),
+                attachment_file_request(msg),
+            )
         };
         match request {
             Some((key, url)) => {
@@ -2879,7 +2913,18 @@ impl ZaloGpuiApp {
                 self.image_view = Some((key, url));
                 self.open_overlay(Overlay::Image, window, cx);
             }
-            None => self.show_toast("No image on this line", false, cx),
+            None => {
+                if let Some((url, file_name)) = file {
+                    self.show_toast(format!("Saving {file_name}…"), false, cx);
+                    let _ = Self::send_cmd(WorkerCmd::OpenAttachmentFile {
+                        url,
+                        file_name,
+                        download_dir: self.settings.download_dir.clone(),
+                    });
+                } else {
+                    self.show_toast("No image or file on this line", false, cx);
+                }
+            }
         }
     }
 
@@ -4454,6 +4499,13 @@ impl ZaloGpuiApp {
             GuiEvent::StickerImageFailed { key, permanent: _ } => {
                 self.loading_images.remove(&key);
                 self.failed_images.insert(key);
+            }
+            GuiEvent::FileOpenFinished { file_name, error } => {
+                if error.is_empty() {
+                    self.show_toast(format!("Opened {file_name}"), false, cx);
+                } else {
+                    self.show_toast(error, true, cx);
+                }
             }
             GuiEvent::SessionExpired(reason) => {
                 self.pending_startup_threads = None;

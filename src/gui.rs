@@ -192,6 +192,10 @@ pub enum GuiEvent {
         msg_id: String,
         error: String,
     },
+    FileOpenFinished {
+        file_name: String,
+        error: String,
+    },
     /// Files resolved by a picker, paste or drop, ready to join the composer queue.
     AttachmentsPrepared(attachments::PreparedBatch),
     StickerImageReady {

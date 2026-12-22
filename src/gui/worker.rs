@@ -739,6 +739,11 @@ pub enum WorkerCmd {
         file_name: String,
         msg_id: String,
     },
+    OpenAttachmentFile {
+        url: String,
+        file_name: String,
+        download_dir: String,
+    },
     FetchStickerImage {
         key: String,
         url: String,
@@ -4981,6 +4986,109 @@ pub(super) fn spawn_session_worker(session: Session, gui_tx: GuiTx, wake_ctx: Wa
                                     },
                                 };
                                 let _ = gui_tx_clone.send(event);
+                                ctx_clone.request_repaint();
+                            });
+                        }
+                        WorkerCmd::OpenAttachmentFile {
+                            url,
+                            file_name,
+                            download_dir,
+                        } => {
+                            let session_clone = session.clone();
+                            let gui_tx_clone = gui_tx.clone();
+                            let ctx_clone = wake_ctx.clone();
+                            tokio::spawn(async move {
+                                let clean = crate::chat::resolve_attachment_file_name(
+                                    Some(&file_name),
+                                    &file_name,
+                                    &url,
+                                );
+                                let dir = match crate::storage_manager::ensure_writable_download_dir(&download_dir) {
+                                    Ok(dir) => dir,
+                                    Err(err) => {
+                                        let _ = gui_tx_clone.send(GuiEvent::FileOpenFinished {
+                                            file_name: clean,
+                                            error: err,
+                                        });
+                                        ctx_clone.request_repaint();
+                                        return;
+                                    }
+                                };
+
+                                let mut failure = String::new();
+                                let mut saved_name = clean.clone();
+                                let mut saved_path: Option<std::path::PathBuf> = None;
+                                let client = { session_clone.lock().await.clone().http };
+                                match client
+                                    .get(&url)
+                                    .timeout(Duration::from_secs(30))
+                                    .header("Referer", crate::endpoints::CHAT_REFERER)
+                                    .send()
+                                    .await
+                                {
+                                    Ok(mut resp) if resp.status().is_success() => {
+                                        let mut bytes = Vec::new();
+                                        let mut too_large = false;
+                                        let mut read_err = false;
+                                        loop {
+                                            match resp.chunk().await {
+                                                Ok(Some(chunk)) => {
+                                                    if bytes.len().saturating_add(chunk.len()) > 256 * 1024 * 1024 {
+                                                        too_large = true;
+                                                        break;
+                                                    }
+                                                    bytes.extend_from_slice(&chunk);
+                                                }
+                                                Ok(None) => break,
+                                                Err(_) => {
+                                                    read_err = true;
+                                                    break;
+                                                }
+                                            }
+                                        }
+                                        if too_large {
+                                            failure = "Tệp quá lớn để mở (tối đa 256 MB)".into();
+                                        } else if read_err || bytes.is_empty() {
+                                            failure = "Không tải được tệp đính kèm".into();
+                                        } else {
+                                            let dir_w = dir.clone();
+                                            let name_w = clean.clone();
+                                            let write_res = tokio::task::spawn_blocking(move || {
+                                                crate::storage_manager::write_unique_file_atomic(
+                                                    &dir_w, &name_w, &bytes,
+                                                )
+                                            })
+                                            .await
+                                            .unwrap_or_else(|_| Err("Không lưu được tệp đính kèm".into()));
+                                            match write_res {
+                                                Ok((final_name, path)) => {
+                                                    saved_name = final_name;
+                                                    saved_path = Some(std::path::PathBuf::from(path));
+                                                }
+                                                Err(err) => failure = err,
+                                            }
+                                        }
+                                    }
+                                    Ok(_) => failure = "Không tải được tệp đính kèm".into(),
+                                    Err(_) => failure = "Không tải được tệp đính kèm".into(),
+                                }
+
+                                if failure.is_empty() {
+                                    if let Some(path_open) = saved_path {
+                                        let opened = tokio::task::spawn_blocking(move || {
+                                            crate::audio::open_file_in_os_default(&path_open)
+                                        })
+                                        .await
+                                        .unwrap_or(false);
+                                        if !opened {
+                                            failure = "Không mở được tệp bằng ứng dụng mặc định".into();
+                                        }
+                                    }
+                                }
+                                let _ = gui_tx_clone.send(GuiEvent::FileOpenFinished {
+                                    file_name: saved_name,
+                                    error: failure,
+                                });
                                 ctx_clone.request_repaint();
                             });
                         }

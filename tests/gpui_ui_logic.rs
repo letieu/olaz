@@ -1,11 +1,11 @@
 use olaz::chat::{ChatMessage, CLEAR_REACTION_CODE};
 use olaz::gui::gpui_ui::{
-    canonical_theme_id, chat_notification_banner, copy_flash_strength, emoji_completions, emoji_token_prefix,
+    attachment_file_request, canonical_theme_id, chat_notification_banner, copy_flash_strength, emoji_completions, emoji_token_prefix,
     fresh_unread_ids, highlight_ranges, message_has_user_reaction, message_is_blank,
     message_text_matches, message_user_reaction, nearest_visible_message, palette_match_score,
     preferred_mono_font, char_range_to_bytes, clamp_char_offset, phone_sync_progress_label, reaction_emoji_for_key,
     reaction_code_for_prompt_key, reaction_prompt_default_index, reaction_toggle_code,
-    set_later_thread, smooth_caret_spring, step_index, thread_display_name, tree_section_index,
+    sender_prompt, set_later_thread, smooth_caret_spring, step_index, thread_display_name, tree_section_index,
     step_char_cursor, visual_message_char_range, visual_order, visual_range, word_step,
     visual_selection_text,
     REACTION_CHOICES,
@@ -228,6 +228,39 @@ fn sidebar_tree_buckets_use_unread_pin_later_rest_precedence() {
 fn thread_display_name_prefixes_groups_only() {
     assert_eq!(thread_display_name(false, "Alice"), "Alice");
     assert_eq!(thread_display_name(true, "Team"), "# Team");
+}
+
+#[test]
+fn sender_prompt_marks_outgoing_and_incoming() {
+    assert_eq!(sender_prompt(true, "You"), "You");
+    assert_eq!(sender_prompt(false, "Alice"), "Alice");
+    assert_eq!(sender_prompt(false, " "), "?");
+}
+
+#[test]
+fn attachment_file_request_returns_downloadable_files_only() {
+    let file = ChatMessage {
+        kind: olaz::message_model::MessageKind::File,
+        text: "[Tập tin] report.xml".into(),
+        link_url: Some("https://cdn.example.com/renewMedia?file=1".into()),
+        link_title: Some("report.xml".into()),
+        ..Default::default()
+    };
+    assert_eq!(
+        attachment_file_request(&file),
+        Some((
+            "https://cdn.example.com/renewMedia?file=1".into(),
+            "report.xml".into()
+        ))
+    );
+    let image = ChatMessage {
+        kind: olaz::message_model::MessageKind::File,
+        text: "[Tập tin] photo.png".into(),
+        link_url: Some("https://cdn.example.com/renewMedia?file=2".into()),
+        link_title: Some("photo.png".into()),
+        ..Default::default()
+    };
+    assert_eq!(attachment_file_request(&image), None);
 }
 
 mod vim_logic {
